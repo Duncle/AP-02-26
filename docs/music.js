@@ -3,7 +3,7 @@ window.AnimeWheelMusic = (() => {
     "use strict";
     // Keep the installed playlist and audio blobs in place after the Pages rename.
     const directory = new URL(".", location.href);
-    const musicPath = directory.href === "https://duncle.github.io/AP-02-26_AnimeWheel/"
+    const musicPath = directory.href === "https://duncle.github.io/AP-02-26/"
         ? "/AP-01-26_AnimeWheel/" : directory.pathname;
     const key = "AnimeWheel.music.v1:" + musicPath;
     const audio = new Audio();

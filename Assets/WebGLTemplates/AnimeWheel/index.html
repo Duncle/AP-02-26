@@ -247,9 +247,10 @@
     // Unity Web stores files in /idbfs/<hash of the page directory>.
     // Copy the old Pages save once, before Unity mounts its filesystem.
     async function migratePagesSave() {
-      if (new URL(".", location.href).href !== "https://duncle.github.io/AP-02-26_AnimeWheel/") return;
-      const from = "/idbfs/57e8fd256cf8bfcfc0bd445272b7f3ab";
-      const to = "/idbfs/ebe003728bd2aa7d13c3b79dafe8edd8";
+      if (new URL(".", location.href).href !== "https://duncle.github.io/AP-02-26/") return;
+      const first = "/idbfs/57e8fd256cf8bfcfc0bd445272b7f3ab";
+      const previous = "/idbfs/ebe003728bd2aa7d13c3b79dafe8edd8";
+      const to = "/idbfs/bea8f66edc14972fe8738c60d6c9f138";
       await new Promise((resolve, reject) => {
         const open = indexedDB.open("/idbfs");
         // On a fresh browser let Unity create the database with its own schema.
@@ -269,6 +270,11 @@
           const existing = files.getKey(to);
           existing.onsuccess = () => {
             if (existing.result !== undefined) return;
+            // Prefer the latest site, including an intentionally cleared catalog.
+            const saved = files.getKey(previous + "/anime-wheel.json");
+            saved.onsuccess = () => copySave(saved.result === undefined ? first : previous);
+          };
+          function copySave(from) {
             const source = files.openCursor(IDBKeyRange.bound(from, from + "/\uffff"));
             source.onsuccess = () => {
               const cursor = source.result;
@@ -278,7 +284,7 @@
                 files.add(cursor.value, to + suffix);
               cursor.continue();
             };
-          };
+          }
           db.close();
         };
       });
