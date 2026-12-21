@@ -112,7 +112,7 @@ namespace AnimeWheel.Presentation
         }
 
         private IEnumerable<CatalogTitle> VisibleCatalog() => showSamples
-            ? catalogTitles.Concat(sampleTitles).GroupBy(title => LibraryKey(title.Name)).Select(group => group.First())
+            ? catalogTitles.Concat(sampleTitles).GroupBy(title => CardKey(title)).Select(group => group.First())
             : catalogTitles;
 
         private HashSet<string> CatalogWinnerIds()
@@ -127,6 +127,10 @@ namespace AnimeWheel.Presentation
             winners.UnionWith(VisibleCatalog().Where(t => t.ManualWin).Select(t => t.Id));
             return winners;
         }
+
+        // A reroll keeps its win date and appears in history filters, but remains eligible.
+        private static bool ExcludedByWin(HashSet<string> winners, string id, SpecialSector special) =>
+            special != SpecialSector.Reroll && winners.Contains(id);
 
         private void BuildCatalog(VisualElement content)
         {
@@ -265,9 +269,9 @@ namespace AnimeWheel.Presentation
                 return;
             }
 
-            AddTable("Могут участвовать", matches.Where(t => !t.Frozen && !winners.Contains(t.Id)).ToArray());
+            AddTable("Могут участвовать", matches.Where(t => !t.Frozen && !ExcludedByWin(winners, t.Id, t.Special)).ToArray());
             AddTable("Замороженные", matches.Where(t => t.Frozen).ToArray());
-            AddTable("Уже выпадали", matches.Where(t => !t.Frozen && winners.Contains(t.Id)).ToArray());
+            AddTable("Уже выпадали", matches.Where(t => !t.Frozen && ExcludedByWin(winners, t.Id, t.Special)).ToArray());
             RefreshCatalogDetails(details, matches.Contains(catalogSelection) ? catalogSelection : null,
                 () => RefreshCatalogRows(target, details));
             themes.Apply(target);
@@ -339,7 +343,7 @@ namespace AnimeWheel.Presentation
                         VisualElement status = Element("catalog-table-cell");
                         status.Add(LibraryChip(wonText, won ? "gold-text" : null));
                         row.Add(status);
-                        row.Add(Text(title.Frozen ? "Заморожен" : won ? "По настройке" : "Участвует",
+                        row.Add(Text(title.Frozen ? "Заморожен" : ExcludedByWin(winners, title.Id, title.Special) ? "По настройке" : "Участвует",
                             title.Frozen ? "gold-text" : "catalog-admission"));
                     }
                     table.Add(row);
@@ -416,12 +420,58 @@ namespace AnimeWheel.Presentation
             themes.Apply(dialog);
         }
 
+        // Special cards may share a name when they belong to different advisers.
+        private static string CardKey(string name, SpecialSector special, string advisers) =>
+            special == SpecialSector.None ? LibraryKey(name)
+                : $"{special}\u001f{LibraryKey(name)}\u001f{LibraryKey(advisers)}";
+
+        private static string CardKey(CatalogTitle title) => CardKey(title.Name, title.Special, title.Advisers);
+        private static string CardKey(WheelCandidate item) => CardKey(item.Name, item.Special, item.Adviser);
+
+        private static readonly string[] SectorTypes = { "Обычный", "Совет с Reddit", "Джокер", "Реролл" };
+
+        private ChoiceField SectorPicker(SpecialSector special = SpecialSector.None, bool reddit = false)
+        {
+            int index = special == SpecialSector.Joker ? 2 : special == SpecialSector.Reroll ? 3 : reddit ? 1 : 0;
+            return Dropdown(SectorTypes[index], SectorTypes, null);
+        }
+
+        private static SpecialSector SelectedSector(ChoiceField picker) =>
+            picker.value == SectorTypes[2] ? SpecialSector.Joker :
+            picker.value == SectorTypes[3] ? SpecialSector.Reroll : SpecialSector.None;
+
+        private VisualElement AdviserLine(TextField field, IEnumerable<WheelCandidate> draftEntries = null)
+        {
+            var control = Row("adviser-control");
+            field.textEdition.placeholder = "Имя";
+            field.tooltip = "Введите новое имя или выберите из списка. Несколько имён можно разделить запятой.";
+            control.Add(field);
+            var menu = Button("", null, "", null, "Выбрать советчика");
+            menu.AddToClassList("adviser-picker");
+            menu.Add(DropdownArrow(themes));
+            menu.clicked += () =>
+            {
+                var names = VisibleCatalog().Select(t => t.Advisers)
+                    .Concat(database.Data.Packs.SelectMany(pack => pack.Entries).Select(item => item.Adviser))
+                    .Concat((draftEntries ?? Enumerable.Empty<WheelCandidate>()).Select(item => item.Adviser))
+                    .SelectMany(value => (value ?? "").Split(',')).Select(value => value.Trim())
+                    .Where(value => value.Length > 0).GroupBy(LibraryKey).Select(g => g.First())
+                    .OrderBy(value => value, StringComparer.CurrentCultureIgnoreCase).ToArray();
+                if (names.Length == 0) { field.Focus(); return; }
+                OpenChoices(menu, names, null, selected =>
+                    field.value = MergeLibraryAdvisers(field.value, selected));
+            };
+            menu.RegisterCallback<DetachFromPanelEvent>(_ => { if (choiceAnchor == menu) CloseChoices(); });
+            control.Add(menu);
+            return FieldLine("Советчики", control);
+        }
+
         private void BuildCatalogEditor(VisualElement detail, CatalogTitle title, Action finish)
         {
             TextField name = Field(title?.Name ?? string.Empty);
             TextField advisers = Field(title?.Advisers ?? string.Empty);
             TextField pack = Field(title == null ? DefaultGroupName : string.Join(", ", TitleGroupNames(title)));
-            advisers.tooltip = "Укажите нескольких советчиков через запятую.";
+
             pack.tooltip = "Введите названия групп через запятую.";
             if (title == null)
                 detail.Add(FieldLine("Название", name));
@@ -436,7 +486,7 @@ namespace AnimeWheel.Presentation
                 detail.Add(top);
             }
 
-            detail.Add(FieldLine("Советчики", advisers));
+            detail.Add(AdviserLine(advisers));
             detail.Add(FieldLine("Группы", pack));
             var previousWin = title == null ? null : database.Data.Sessions.LastOrDefault(session =>
                 session.Winner >= 0 && session.Candidates[session.Winner].Id == title.Id);
@@ -447,8 +497,18 @@ namespace AnimeWheel.Presentation
                 string label = exact ? "Победа" : "Победная сессия от";
                 detail.Add(Text($"{label} {when.ToLocalTime():dd.MM.yyyy}", "gold-text"));
             }
-            var reddit = SettingSwitch("Совет с Reddit", title?.Reddit == true);
-            detail.Add(reddit);
+            var sector = SectorPicker(title?.Special ?? SpecialSector.None, title?.Reddit == true);
+            detail.Add(FieldLine("Сектор", sector));
+            var hint = Text("", "small", "muted");
+            detail.Add(hint);
+            void DescribeSector(string value)
+            {
+                hint.text = value == SectorTypes[3] ? "Победа перезапускает всю сессию. Сектор остаётся в паке для следующих круток."
+                    : value == SectorTypes[2] ? "При победе правила выбора задаёт советчик." : "";
+                hint.EnableInClassList("hidden", hint.text.Length == 0);
+            }
+            sector.Changed += DescribeSector;
+            DescribeSector(sector.value);
             var marked = SettingSwitch("Выпадал вне колеса", title?.ManualWin == true);
             string winDate = title?.ManualWinDate ?? "";
             var dateLine = FieldLine("Дата выпадения", DateButton(winDate, value => winDate = value));
@@ -489,7 +549,7 @@ namespace AnimeWheel.Presentation
                 string message = null;
                 if (titleName.Length == 0)
                     message = "Введите название тайтла.";
-                else if (VisibleCatalog().Any(other => other != title && LibraryKey(other.Name) == LibraryKey(titleName)))
+                else if (VisibleCatalog().Any(other => other != title && CardKey(other) == CardKey(titleName, SelectedSector(sector), MergeLibraryAdvisers("", advisers.value))))
                     message = "Тайтл с таким названием уже в базе.";
                 else if (groups.Any(group => !GroupNameAvailable(group, database.Data.FindGroup(group))))
                     message = "Название группы совпадает с паком или системным пунктом.";
@@ -504,7 +564,8 @@ namespace AnimeWheel.Presentation
                 if (!ChangeData(() =>
                 {
                     entry.Name = titleName;
-                    entry.Reddit = reddit.value;
+                    entry.Reddit = sector.value == SectorTypes[1];
+                entry.Special = SelectedSector(sector);
                     entry.ManualWin = marked.value;
                     entry.ManualWinDate = marked.value ? winDate : "";
                     entry.Advisers = MergeLibraryAdvisers(string.Empty, advisers.value);
@@ -802,7 +863,7 @@ namespace AnimeWheel.Presentation
         {
             var seen = new HashSet<string>();
             Dictionary<string, CatalogTitle> titles = toCatalog
-                ? VisibleCatalog().ToDictionary(title => LibraryKey(title.Name))
+                ? VisibleCatalog().GroupBy(title => CardKey(title)).ToDictionary(g => g.Key, g => g.First())
                 : new Dictionary<string, CatalogTitle>();
             var rows = new List<ImportRow>();
             string[] lines = input.TrimStart('\uFEFF').Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
@@ -914,7 +975,7 @@ namespace AnimeWheel.Presentation
 
         private void ApplyCatalogImport(IEnumerable<ImportRow> rows, string group)
         {
-            var byName = VisibleCatalog().ToDictionary(title => LibraryKey(title.Name));
+            var byName = VisibleCatalog().GroupBy(title => CardKey(title)).ToDictionary(g => g.Key, g => g.First());
             foreach (ImportRow row in rows)
             {
                 string key = LibraryKey(row.Name);

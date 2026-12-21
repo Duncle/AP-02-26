@@ -259,7 +259,7 @@ namespace AnimeWheel.Presentation
 
         private CatalogTitle FindCatalogMatch(CatalogTitle title) =>
             catalogTitles.Find(item => item.Id == title.Id) ??
-            catalogTitles.Find(item => LibraryKey(item.Name) == LibraryKey(title.Name));
+            catalogTitles.Find(item => CardKey(item) == CardKey(title));
 
         private void MergeCatalog(AnimeData incoming)
         {
@@ -275,7 +275,8 @@ namespace AnimeWheel.Presentation
                 else
                 {
                     existing.Frozen |= title.Frozen;
-                    existing.Reddit |= title.Reddit;
+                    if (title.Special != SpecialSector.None) existing.Special = title.Special;
+                    existing.Reddit = existing.Special == SpecialSector.None && (existing.Reddit || title.Reddit);
                     if (title.ManualWin)
                     {
                         existing.ManualWin = true;

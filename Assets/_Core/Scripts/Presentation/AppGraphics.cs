@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using AnimeWheel.Domain;
 using UnityEngine;
 using UnityEngine.UIElements;
 using Role = AnimeWheel.Presentation.AppThemes.Role;
@@ -243,6 +244,74 @@ namespace AnimeWheel.Presentation
         }
     }
 
+    // The supplied 1536 × 1024 sheets contain three badges and three matching swatches.
+    // Sample just those regions, leaving the example wheels out of the rendered design.
+    internal readonly struct SectorArt
+    {
+        private static readonly string[] Sheets = { "SectorsJokerA", "SectorsJokerB", "SectorsRerollA", "SectorsRerollB" };
+        private static readonly Texture2D[] Loaded = new Texture2D[4];
+        private static readonly Rect[] Swatches =
+        {
+            Pixels(31, 208, 460, 462), Pixels(539, 209, 456, 461), Pixels(1046, 209, 459, 461),
+            Pixels(30, 207, 465, 464), Pixels(537, 208, 461, 463), Pixels(1042, 209, 466, 462),
+            Pixels(21, 211, 472, 455), Pixels(533, 212, 470, 454), Pixels(1044, 211, 472, 455),
+            Pixels(21, 211, 470, 455), Pixels(533, 211, 470, 455), Pixels(1044, 211, 471, 455)
+        };
+        private static readonly Rect[] Badges =
+        {
+            Icon(119, 102, 86), Icon(627, 102, 86), Icon(1135, 102, 85),
+            Icon(118, 101, 86), Icon(626, 101, 86), Icon(1135, 101, 86),
+            Icon(108, 102, 81), Icon(620, 102, 82), Icon(1132, 102, 83),
+            Icon(108, 101, 81), Icon(620, 101, 82), Icon(1132, 101, 83)
+        };
+
+        private static Rect Pixels(float x, float y, float w, float h) =>
+            new(x / 1536, 1 - (y + h) / 1024, w / 1536, h / 1024);
+        private static Rect Icon(float x, float y, float radius) =>
+            Pixels(x - radius, y - radius, 2 * radius, 2 * radius);
+
+        public readonly Texture2D Texture;
+        public readonly Rect Pattern;
+        private readonly Rect badge;
+
+        public SectorArt(WheelCandidate candidate)
+        {
+            if (candidate.Special == SpecialSector.None)
+            {
+                Texture = candidate.Reddit ? Resources.Load<Texture2D>("RedditCircuit") : null;
+                Pattern = new Rect(0, 0, 1, 1);
+                badge = default;
+                return;
+            }
+            int index = (candidate.Special == SpecialSector.Reroll ? 6 : 0) + Mathf.Clamp(candidate.Design, 0, 5);
+            int sheet = index / 3;
+            if (Loaded[sheet] == null) Loaded[sheet] = Resources.Load<Texture2D>(Sheets[sheet]);
+            Texture = Loaded[sheet];
+            Pattern = Swatches[index];
+            badge = Badges[index];
+        }
+
+        public static void SetBadge(VisualElement dot, WheelCandidate candidate, Color color) =>
+            new SectorArt(candidate).ShowBadge(dot, color);
+
+        public void ShowBadge(VisualElement dot, Color color)
+        {
+            dot.Clear();
+            dot.style.backgroundColor = color;
+            if (Texture == null) return;
+            if (badge.width == 0)
+            {
+                dot.style.backgroundColor = (Color)new Color32(255, 78, 16, 255);
+                dot.Add(WheelDecorations.RedditBadge());
+                return;
+            }
+            var image = new Image { image = Texture, uv = badge, scaleMode = ScaleMode.StretchToFill,
+                pickingMode = PickingMode.Ignore };
+            image.AddToClassList("absolute");
+            dot.Add(image);
+        }
+    }
+
     internal sealed class WheelGraphic : VisualElement
     {
         private readonly AppThemes theme;
@@ -250,8 +319,8 @@ namespace AnimeWheel.Presentation
         private readonly IReadOnlyList<Color> colors;
         private readonly IReadOnlyList<string> names;
         private readonly float[] boundaries;
-        private readonly bool[] reddit;
-        private readonly Texture2D circuit;
+        private readonly SectorArt[] art;
+        private readonly List<Texture2D> surfaces = new();
         private readonly int highlight;
         private readonly bool space;
         private Color Neon => Color.Lerp(theme[Role.Accent], new Color32(32, 174, 255, 255), .8f);
@@ -262,16 +331,17 @@ namespace AnimeWheel.Presentation
         private readonly List<(VisualElement Box, Label Outline, Label Text)> labels = new();
 
         public WheelGraphic(AppThemes theme, IReadOnlyList<string> names, bool elimination,
-            IReadOnlyList<int> weights, IReadOnlyList<Color> colors, bool[] reddit, int highlight, bool space)
+            IReadOnlyList<int> weights, IReadOnlyList<Color> colors, WheelCandidate[] candidates, int highlight, bool space)
         {
             this.theme = theme;
             this.names = names;
             this.colors = colors;
-            this.reddit = reddit;
+            art = Array.ConvertAll(candidates, candidate => new SectorArt(candidate));
+            foreach (var style in art)
+                if (!surfaces.Contains(style.Texture)) surfaces.Add(style.Texture);
             this.highlight = highlight;
             this.space = space;
-            if (Array.IndexOf(reddit, true) >= 0)
-                circuit = Resources.Load<Texture2D>("RedditCircuit");
+
             boundaries = new float[names.Count + 1];
             long total = 0;
             foreach (int weight in weights)
@@ -352,8 +422,7 @@ namespace AnimeWheel.Presentation
             pointed = index;
             PointerTitle.text = names[index].Replace('\r', ' ').Replace('\n', ' ');
             PointerTitle.tooltip = names[index];
-            PointerColor.style.backgroundColor = reddit[index] ? (Color)new Color32(255, 78, 16, 255) : colors[index];
-            PointerColor[0].style.display = reddit[index] ? DisplayStyle.Flex : DisplayStyle.None;
+            art[index].ShowBadge(PointerColor, colors[index]);
         }
 
         public void RefreshColors()
@@ -364,7 +433,7 @@ namespace AnimeWheel.Presentation
             {
                 Color fill = colors[i].linear;
                 float luminance = fill.r * 0.2126f + fill.g * 0.7152f + fill.b * 0.0722f;
-                bool dark = !reddit[i] && luminance > 0.24f;
+                bool dark = art[i].Texture == null && luminance > 0.24f;
                 labels[i].Box.style.opacity = highlight >= 0 && highlight != i ? 0.46f : 1f;
                 labels[i].Text.style.color = dark ? Color.black : Color.white;
                 labels[i].Outline.style.color = labels[i].Outline.style.unityTextOutlineColor = dark ? Color.white : Color.black;
@@ -444,8 +513,7 @@ namespace AnimeWheel.Presentation
             if (names.Count == 0 || !GetGeometry(out Vector2 center, out float radius))
                 return;
 
-            DrawSurface(context, center, radius, false);
-            if (circuit != null) DrawSurface(context, center, radius, true);
+            foreach (var surface in surfaces) DrawSurface(context, center, radius, surface);
             if (highlight >= 0) DrawSpotlight(context.painter2D, center, radius);
             if (space)
             {
@@ -500,22 +568,27 @@ namespace AnimeWheel.Presentation
             Outline(3f, 1f);
         }
 
-        private void DrawSurface(MeshGenerationContext context, Vector2 center, float radius, bool textured)
+        private void DrawSurface(MeshGenerationContext context, Vector2 center, float radius, Texture2D surface)
         {
-            bool Included(int i) => (circuit != null && reddit[i]) == textured;
+            bool textured = surface != null;
+            bool Included(int i) => art[i].Texture == surface;
             int strips = 0, count = 0;
             for (int i = 0; i < names.Count; i++)
                 if (Included(i)) { strips += Segments(i); count++; }
             if (count == 0) return;
             int rings = Stops.Length;
             var mesh = context.Allocate((strips + count) * rings, strips * (rings - 1) * 6,
-                textured ? circuit : null);
+                surface);
             int vertex = 0;
             for (int i = 0; i < names.Count; i++)
             {
                 if (!Included(i)) continue;
                 int segments = Segments(i);
                 bool dim = highlight >= 0 && highlight != i;
+                Rect pattern = art[i].Pattern;
+                bool narrow = pattern.width < 1 && boundaries[i + 1] - boundaries[i] <= 60;
+                float middle = ((boundaries[i + 1] + boundaries[i]) * .5f - 90) * Mathf.Deg2Rad;
+                Vector2 origin = narrow ? new Vector2(Mathf.Cos(middle), Mathf.Sin(middle)) * .55f : Vector2.zero;
                 for (int step = 0; step <= segments; step++)
                 {
                     float angle = Mathf.Lerp(boundaries[i], boundaries[i + 1], (float)step / segments);
@@ -533,7 +606,8 @@ namespace AnimeWheel.Presentation
                         mesh.SetNextVertex(new Vertex
                         {
                             position = new Vector3(center.x + offset.x * radius, center.y + offset.y * radius, Vertex.nearZ),
-                            uv = new Vector2(.5f + offset.x * .5f, .5f - offset.y * .5f),
+                            uv = pattern.center + Vector2.Scale(offset - origin,
+                                new Vector2(pattern.width, -pattern.height)) * (narrow ? .94f : .5f),
                             tint = tint
                         });
                         if (step == 0 || k == 0) continue;

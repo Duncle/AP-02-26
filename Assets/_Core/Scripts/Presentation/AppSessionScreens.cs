@@ -344,6 +344,8 @@ namespace AnimeWheel.Presentation
                 WheelMode mode = (WheelMode)Array.IndexOf(Modes, sessionMode);
                 if (entries.Count < (mode == WheelMode.Ordinary ? 1 : 2) || entries.Count > 1000)
                     error.text = "Проверьте число допущенных участников. Максимум 1000.";
+                else if (entries.All(item => item.Special == SpecialSector.Reroll))
+                    error.text = "Добавьте хотя бы одного участника, который может победить без перезапуска.";
                 else if (!ReadDuration(out int min, out int max))
                     error.text = DurationError(mode);
                 else if (entries.Any(item => !WheelWeight.Valid(item.Weight)))
@@ -459,7 +461,7 @@ namespace AnimeWheel.Presentation
         }
 
         private static WheelCandidate CopyCandidate(WheelCandidate item) =>
-            new() { Id = item.Id, Name = item.Name, Adviser = item.Adviser, Reddit = item.Reddit, Weight = item.Weight };
+            new() { Id = item.Id, Name = item.Name, Adviser = item.Adviser, Reddit = item.Reddit, Special = item.Special, Weight = item.Weight };
 
         private List<WheelCandidate> DraftCandidates() =>
             (importedDraft ?? ReadDraftLines()).Select(CopyCandidate).ToList();
@@ -481,7 +483,7 @@ namespace AnimeWheel.Presentation
         }
 
         private static WheelCandidate Candidate(CatalogTitle title) =>
-            new() { Id = title.Id, Name = title.Name, Adviser = title.Advisers, Reddit = title.Reddit };
+            new() { Id = title.Id, Name = title.Name, Adviser = title.Advisers, Reddit = title.Reddit, Special = title.Special };
 
         private List<WheelCandidate> EligibleEntries(out int all, out int frozen, out int watched)
         {
@@ -496,7 +498,7 @@ namespace AnimeWheel.Presentation
             if (anime && !includeWatched)
             {
                 var winners = CatalogWinnerIds();
-                watched = entries.RemoveAll(item => winners.Contains(item.Id));
+                watched = entries.RemoveAll(item => ExcludedByWin(winners, item.Id, item.Special));
             }
             foreach (WheelCandidate entry in entries)
             {
@@ -513,10 +515,10 @@ namespace AnimeWheel.Presentation
         private void StorePack(string name, List<WheelCandidate> entries)
         {
             var group = database.Data.AddGroup(name);
-            var titles = VisibleCatalog().ToDictionary(item => LibraryKey(item.Name));
+            var titles = VisibleCatalog().GroupBy(item => CardKey(item)).ToDictionary(g => g.Key, g => g.First());
             foreach (var item in entries)
             {
-                string key = LibraryKey(item.Name);
+                string key = CardKey(item);
                 if (!titles.TryGetValue(key, out var title))
                 {
                     title = new CatalogTitle(item.Name, "");
@@ -524,6 +526,7 @@ namespace AnimeWheel.Presentation
                 }
                 title.Advisers = MergeLibraryAdvisers(title.Advisers, item.Adviser);
                 title.Reddit |= item.Reddit;
+                title.Special = item.Special;
                 StoreTitle(title);
                 group.TitleIds.Add(title.Id);
                 group.SetWeight(title.Id, item.Weight);
@@ -531,7 +534,7 @@ namespace AnimeWheel.Presentation
         }
 
         private static bool RepeatedTitles(List<WheelCandidate> entries) =>
-            entries.GroupBy(item => LibraryKey(item.Name)).Any(group => group.Count() > 1);
+            entries.GroupBy(item => CardKey(item)).Any(group => group.Count() > 1);
 
         private void SavePack(List<WheelCandidate> entries)
         {
@@ -651,7 +654,8 @@ namespace AnimeWheel.Presentation
             string header = $"{session.Pack} · {ModeName(session.Mode)}";
             var style = Button(compact ? "" : "Стиль колеса", null, "", "palette", "Стиль колеса");
             string[] styles = { "Классический", "Космос" };
-            if (!compact) style.Add(new ThemeIcon(themes, "chevron-up", false));
+            style.AddToClassList("wheel-style");
+            if (!compact) style.Add(DropdownArrow(themes));
             style.clicked += () => OpenChoices(style, styles, styles[spaceStyle ? 1 : 0], selected =>
             {
                 spaceStyle = selected == styles[1];
@@ -695,29 +699,30 @@ namespace AnimeWheel.Presentation
                 main.Add(Text(session.Active ? $"Осталось {session.Remaining} из {session.Candidates.Count}{round}"
                     : session.Interrupted ? "Сессия прервана" : "Сессия завершена", "gold-text", "strong"));
             }
-            bool showEliminationLanding = elimination && landedOptions != null && last != null;
-            string title = showingMatch ? $"Матч {session.NextMatch + 1}"
-                : session.Winner >= 0 && !showEliminationLanding ? session.Candidates[session.Winner].Name
+            int winnerIndex = deciding ? session.PendingWinner() : session.Winner;
+            bool victory = winnerIndex >= 0;
+            string title = victory ? session.Candidates[winnerIndex].Name
+                : showingMatch ? $"Матч {session.NextMatch + 1}"
                 : last != null ? session.Candidates[last.Choice].Name
                 : session.Active ? "" : "Сессия прервана";
             bool live = !deciding && session.Pending != null || (session.Active && !showingMatch && last == null);
-            if (deciding) title = session.Candidates[review.Choice].Name;
+            if (deciding && !victory) title = session.Candidates[review.Choice].Name;
             var heading = Text(title.Replace('\n', ' ').Replace('\r', ' '), "wheel-result");
             heading.enableRichText = false;
             heading.tooltip = title;
             var dot = Element("participant-dot");
-            bool victory = session.Winner >= 0 && !showEliminationLanding;
             if (victory) main.Add(WheelDecorations.WinnerBanner(themes));
-            if (live || deciding)
+            if (live || deciding || victory)
             {
-                dot.Add(WheelDecorations.RedditBadge());
+                if (victory)
+                    SectorArt.SetBadge(dot, session.Candidates[winnerIndex], themes.ParticipantColor(session, winnerIndex));
                 var line = Row("pointer-title");
                 line.Add(dot);
                 line.Add(heading);
                 main.Add(line);
             }
             else main.Add(heading);
-            string caption = session.Winner >= 0 && !showEliminationLanding ? "Победитель"
+            string caption = victory ? "Победитель"
                 : session.Interrupted ? "Сессия прервана"
                 : randomBusy ? "Ожидаем случайные числа"
                 : deciding ? elimination ? "Выбывает" : bracket && session.Remaining > options.Count ? "Проходит дальше" : "Побеждает"
@@ -727,13 +732,22 @@ namespace AnimeWheel.Presentation
                 : elimination ? "Выпавший тайтл выбывает"
                 : bracket ? "Выпавший тайтл проходит дальше" : "Выпавший вариант побеждает";
             if (!victory) main.Add(Text(caption, "wheel-caption", "center-text"));
-            int spotlight = deciding ? review.Choice : victory ? session.Winner : -1;
+            if (deciding && victory && session.Candidates[winnerIndex].Special == SpecialSector.Reroll)
+                main.Add(Text("«Далее» запустит всю сессию заново", "wheel-caption", "center-text", "gold-text"));
+            if (deciding && victory && session.Candidates[winnerIndex].Special == SpecialSector.Joker &&
+                !string.IsNullOrWhiteSpace(session.Candidates[winnerIndex].Adviser))
+            {
+                var owner = Text("Советчик · " + session.Candidates[winnerIndex].Adviser, "wheel-caption", "center-text", "gold-text", "sector-owner");
+                owner.enableRichText = false;
+                main.Add(owner);
+            }
+            int spotlight = victory ? winnerIndex : deciding ? review.Choice : -1;
             int highlight = spotlight < 0 ? -1 : sectors.ToList().FindIndex(item => item.Index == spotlight);
             var graphic = new WheelGraphic(themes, sectors.Select(item => session.Candidates[item.Index].Name).ToArray(),
                 elimination, sectors.Select(item => item.Units).ToArray(),
                 sectors.Select(item => themes.ParticipantColor(session, item.Index)).ToArray(),
-                sectors.Select(item => session.Candidates[item.Index].Reddit).ToArray(), highlight, spaceStyle);
-            if (live || deciding)
+                sectors.Select(item => session.Candidates[item.Index]).ToArray(), highlight, spaceStyle);
+            if (!victory && (live || deciding))
             {
                 graphic.PointerTitle = heading;
                 graphic.PointerColor = dot;
@@ -953,8 +967,9 @@ namespace AnimeWheel.Presentation
                     WheelOption option = visible[index];
                     WheelCandidate candidate = session.Candidates[option.Index];
                     Color color = themes.ParticipantColor(session, option.Index);
-                    row[0][0].style.backgroundColor = color;
-                    row[0].tooltip = "#" + ColorUtility.ToHtmlStringRGB(color);
+                    SectorArt.SetBadge(row[0][0], candidate, color);
+                    row[0].tooltip = candidate.Special == SpecialSector.None ? "#" + ColorUtility.ToHtmlStringRGB(color)
+                        : candidate.Special == SpecialSector.Joker ? "Джокер" : "Реролл";
                     ((Label)row[1][0]).text = candidate.Name;
                     ((Label)row[1][1]).text = candidate.Adviser ?? "";
                     row[1][1].EnableInClassList("hidden", string.IsNullOrWhiteSpace(candidate.Adviser));
@@ -1113,6 +1128,7 @@ namespace AnimeWheel.Presentation
             spinning?.Pause();
             spinning = null;
             review = step;
+            if (session.PendingWinner() >= 0) celebrationStart = Time.unscaledTimeAsDouble;
             rotation = SectorAngle(session.Options(), session.Id, step);
             if (currentScreen == Screen.Wheel) RenderPage();
             ScheduleNextSpin();
@@ -1156,6 +1172,11 @@ namespace AnimeWheel.Presentation
                 return;
             }
             review = null;
+            if (session.WonByReroll)
+            {
+                _ = LaunchSession(session.Restart(), restart: true);
+                return;
+            }
             landedOptions = sectors;
             rotation = SectorAngle(sectors, session.Id, step);
             if (session.Mode == WheelMode.Elimination)
@@ -1175,7 +1196,7 @@ namespace AnimeWheel.Presentation
                 wheelSearch = "";
                 if (wheelTab == 1) SelectCurrentMatch(session);
             }
-            else celebrationStart = Time.unscaledTimeAsDouble;
+
             if (currentScreen == Screen.Wheel || currentScreen == Screen.Bracket && bracketOrigin == Screen.Wheel)
                 RenderPage();
             ScheduleNextSpin();
@@ -1203,7 +1224,7 @@ namespace AnimeWheel.Presentation
                 }
                 exit.Pause();
                 landedOptions = null;
-                if (session.Winner >= 0) celebrationStart = Time.unscaledTimeAsDouble;
+
                 if (currentScreen == Screen.Wheel) RenderPage();
                 ScheduleNextSpin();
             }).Every(16);

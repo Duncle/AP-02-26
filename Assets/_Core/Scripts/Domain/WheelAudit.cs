@@ -16,7 +16,8 @@ namespace AnimeWheel.Domain
             var timings = session.Timings ?? new SpinTimings();
             return Hash("{" +
                 "\"candidates\":[" + string.Join(",", session.Candidates.Select(item =>
-                    "{\"id\":" + Quote(item.Id) + ",\"name\":" + Quote(item.Name) + ",\"weight\":" + WheelWeight.Format(item.Weight) + "}")) + "]," +
+                    "{\"id\":" + Quote(item.Id) + ",\"name\":" + Quote(item.Name) + ",\"weight\":" + WheelWeight.Format(item.Weight) +
+                    (item.Special == SpecialSector.None ? "" : ",\"special\":" + Number((int)item.Special)) + "}")) + "]," +
                 "\"elimination\":" + Rules(timings.Elimination) + "," +
                 "\"groupSize\":" + Number(session.GroupSize) + "," +
                 "\"id\":" + Quote(session.Id) + "," +
