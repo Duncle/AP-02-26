@@ -10,7 +10,7 @@ namespace AnimeWheel.Presentation
 
         public SpinMotion(int seconds, Random random)
         {
-            double ramp = Math.Min(1.2, seconds * 0.14);
+            double ramp = seconds * 0.15;
             double brake = Math.Min(seconds * 0.52, 1.6 + random.NextDouble() * 2.4);
             int samples = (int)Math.Clamp(seconds * 30L, 120L, 120000L);
             distance = new double[samples + 1];

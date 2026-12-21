@@ -79,8 +79,8 @@ namespace AnimeWheel.Presentation
             card.Add(Actions(Button("Сохранить как новый пак", () =>
             {
                 var selected = SelectedEntries();
-                if (selected.Any(item => item.Weight is < 1 or > 1000))
-                    Notify("Проверьте веса", "Укажите целые веса от 1 до 1000.");
+                if (selected.Any(item => !WheelWeight.Valid(item.Weight)))
+                    Notify("Проверьте веса", WheelWeight.Hint);
                 else
                     SavePack(selected);
             }, "gold", "download")));

@@ -7,7 +7,7 @@ namespace AnimeWheel.Domain
     internal sealed class CandidateWeight
     {
         public string Id;
-        public int Value;
+        public double Value;
     }
 
     [Serializable]

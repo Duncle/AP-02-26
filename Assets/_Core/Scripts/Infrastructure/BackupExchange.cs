@@ -51,8 +51,8 @@ namespace AnimeWheel.Infrastructure
             (preset.SelectedIds == null || preset.SelectedIds.All(id => !string.IsNullOrWhiteSpace(id))) &&
             preset.Timings?.Valid() == true && preset.Entries != null && preset.Entries.All(entry =>
                 entry != null && !string.IsNullOrWhiteSpace(entry.Id) && !string.IsNullOrWhiteSpace(entry.Name) &&
-                entry.Weight is >= 1 and <= 1000) && preset.Weights != null && preset.Weights.All(entry =>
-                entry != null && !string.IsNullOrWhiteSpace(entry.Id) && entry.Value is >= 1 and <= 1000);
+                WheelWeight.Valid(entry.Weight)) && preset.Weights != null && preset.Weights.All(entry =>
+                entry != null && !string.IsNullOrWhiteSpace(entry.Id) && WheelWeight.Valid(entry.Value));
 
         public static bool SameSession(WheelSession left, WheelSession right)
         {
@@ -68,7 +68,7 @@ namespace AnimeWheel.Infrastructure
         public static void Archive(WheelSession session)
         {
             if (session.Pending != null)
-                session.Apply(session.Pending.Number);
+                session.Discard(session.Pending.Number);
             if (session.Active)
                 session.Interrupted = true;
         }

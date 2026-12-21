@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>The Колесо</title>
-  <link rel="icon" type="image/svg+xml" href="favicon.svg?v=a0ef41a">
-  <link rel="stylesheet" href="hub.css?v=a0ef41a">
+  <link rel="icon" type="image/svg+xml" href="favicon.svg?v=2034b02">
+  <link rel="stylesheet" href="hub.css?v=2034b02">
   <style>
     html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #21112e; }
     body { font: 16px system-ui, sans-serif; }
@@ -109,7 +109,7 @@
     </div>
     <div id="loading-text" role="alert" hidden></div>
   </div>
-  <script src="fflate-0.8.2.js?v=a0ef41a"></script>
+  <script src="fflate-0.8.2.js?v=2034b02"></script>
   <script>
     // Unity reads Shift from its keyboard state, even when the Enter event has no modifiers.
     // Release it for one input frame and restore it only if the physical key is still held.
@@ -148,8 +148,8 @@
       }
     })();
   </script>
-  <script src="music.js?v=ap02-short"></script>
-  <script src="hub.js?v=a0ef41a"></script>
+  <script src="music.js?v=2034b02"></script>
+  <script src="hub.js?v=2034b02"></script>
   <script>
     const canvas = document.getElementById("unity-canvas");
     const loading = document.getElementById("loading");
@@ -222,13 +222,13 @@
     }
     const config = {
       arguments: [],
-      dataUrl: "Build/web-a0ef41a.data.unityweb",
-      frameworkUrl: "Build/web-a0ef41a.framework.js.unityweb",
-      codeUrl: "Build/web-a0ef41a.wasm.unityweb",
+      dataUrl: "Build/web-2034b02.data.unityweb",
+      frameworkUrl: "Build/web-2034b02.framework.js.unityweb",
+      codeUrl: "Build/web-2034b02.wasm.unityweb",
       streamingAssetsUrl: "StreamingAssets",
       companyName: "DefaultCompany",
       productName: "AP-02-26",
-      productVersion: "1.1.0",
+      productVersion: "1.2.0",
       matchWebGLToCanvasSize: true,
       // UI Toolkit uses a fixed pixel scale. Keep layout widths in CSS pixels.
       devicePixelRatio: 1,
@@ -291,7 +291,7 @@
     const menuReady = new Promise(resolve =>
       window.addEventListener("anime-wheel-menu-ready", resolve, { once: true }));
     const loader = document.createElement("script");
-    loader.src = "Build/web-a0ef41a.loader.js";
+    loader.src = "Build/web-2034b02.loader.js";
     loader.onerror = showLoadError;
     loader.onload = async () => {
       try {

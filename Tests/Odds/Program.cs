@@ -6,6 +6,64 @@ static void Check(bool ok, string detail)
         throw new Exception(detail);
 }
 
+foreach (string raw in new[] { "0.01", "0,01", "1000", "7,25", "0.8" })
+    Check(WheelWeight.TryParse(raw, out double parsed) && WheelWeight.Valid(parsed), "Invalid weight parser");
+foreach (string raw in new[] { "0", "1.001", "-1", "1000.01", "1,23.4", "NaN" })
+    Check(!WheelWeight.TryParse(raw, out _), "Invalid input accepted");
+
+foreach (var mode in Enum.GetValues<WheelMode>())
+{
+    var entries = new[] { .01, 1.25, 2.74, 1.0 }.Select((weight, i) =>
+        new WheelCandidate { Id = i.ToString(), Name = i.ToString(), Weight = weight });
+    var session = WheelSession.Create(entries, "fractional", mode, 2, 1, 1);
+    session.ManifestHash = WheelAudit.ManifestHash(session);
+    Check(session.LiveWeights.Sum() == 500, "Incorrect hundredths");
+    int match = session.NextMatch;
+    int[] initial = session.LiveWeights.ToArray();
+    var first = session.Prepare(() => 0);
+    Check(session.Discard(first.Number) && !session.Discard(first.Number), "Discard must be idempotent");
+    var second = session.Prepare(() => 1);
+    Check(session.NextMatch == match && initial.SequenceEqual(session.LiveWeights) &&
+        second.Match == first.Match && second.Number > first.Number && !session.Apply(first.Number),
+        "Reroll changed the match or accepted an obsolete step");
+    Check(WheelAudit.Replays(session) && session.Apply(second.Number), "Pending reroll replay failed");
+    while (session.Active) session.Apply(session.Prepare(() => 1).Number);
+    Check(WheelAudit.Replays(session) && WheelAudit.ManifestMatches(session), "Reroll replay failed");
+    first.Discarded = false;
+    Check(!WheelAudit.Replays(session), "Lost reroll was accepted");
+}
+
+var external = WheelSession.Create(new[]
+{
+    new WheelCandidate { Id = "a", Name = "A", Weight = .55 },
+    new WheelCandidate { Id = "b", Name = "B", Weight = .45 }
+}, "external", WheelMode.Ordinary, 2, 1, 1);
+external.ExternalRequested = true;
+external.ManifestHash = WheelAudit.ManifestHash(external);
+var skipped = external.Prepare(() => 0, 0);
+external.ExternalCursor += skipped.Words.Count;
+external.Discard(skipped.Number);
+var accepted = external.Prepare(() => 1, external.ExternalCursor);
+external.ExternalCursor += accepted.Words.Count;
+external.Apply(accepted.Number);
+Check(WheelAudit.Replays(external) && WheelAudit.ExternalEvents(external).Count() == 2, "Lost external attempt");
+accepted.ExternalOffset = 0;
+Check(!WheelAudit.Replays(external), "Reused random words after reroll");
+
+var many = Enumerable.Range(0, 1000).Select(i =>
+    new WheelCandidate { Id = i.ToString(), Name = i.ToString(), Weight = 999.99 });
+var large = WheelSession.Create(many, "large", WheelMode.Elimination, 2, 1, 1);
+Check(Math.Abs(large.Options().Sum(option => option.SpinChance) - 1) < 1e-10, "Elimination overflow");
+Check(large.Prepare(() => 1).Words.Count == 3 && WheelAudit.Replays(large), "Large draw replay failed");
+foreach (int duration in new[] { 1, 8, 60, 420 })
+{
+    var motion = new AnimeWheel.Presentation.SpinMotion(duration, new Random(42));
+    Check(motion.Distance(0) == 0 && motion.Distance(1) == 1, "Incorrect endpoints");
+    Check(motion.Distance(.05) < .5 * (motion.Distance(.15) - motion.Distance(.10)), "Missing acceleration");
+    Check(Enumerable.Range(1, 1000).All(i => motion.Distance(i / 1000d) > motion.Distance((i - 1) / 1000d)), "Reversed motion");
+}
+Console.WriteLine("Fractional odds, rerolls and acceleration OK");
+
 // Enumerate distinct outcomes, weighting each path by its conditional probabilities.
 // Recreate the same draw before replaying each path, including any byes.
 foreach (var mode in Enum.GetValues<WheelMode>())

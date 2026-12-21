@@ -1,5 +1,5 @@
 // The Web player supplies the same geometry and palette as the Unity wheel.
-// Only browser-local GIFs are used. The result and the audit never depend on this view.
+// Built-in videos ship with the page. User files stay in the local browser.
 (() => {
   'use strict';
   const canvas = document.getElementById('unity-canvas');
@@ -15,15 +15,15 @@
   dialog.setAttribute('aria-labelledby', 'hub-title');
   dialog.innerHTML = `
     <header><h2 id="hub-title">Центр колеса</h2><button class="dismiss" aria-label="Закрыть">×</button></header>
-    <nav><button class="counter">Счётчик участников</button><button class="gif">GIF</button></nav>
+    <nav><button class="counter">Счётчик участников</button><button class="gif">GIF и MP4</button></nav>
     <section>
       <div class="library">
-        <h3>Мои GIF</h3>
-        <input type="file" accept="image/gif,.gif" multiple hidden>
+        <h3>GIF и видео</h3>
+        <input type="file" accept="image/gif,.gif,video/mp4,.mp4" multiple hidden>
         <button class="upload"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-          <path d="M4 15v5h16v-5M12 16V3M6 9l6-6 6 6"/></svg>Загрузить GIF</button>
+          <path d="M4 15v5h16v-5M12 16V3M6 9l6-6 6 6"/></svg>Загрузить GIF или MP4</button>
         <div class="gallery"></div>
-        <p>Файлы хранятся только в этом браузере.</p>
+        <p>Свои файлы остаются в браузере. Видео повторяются без звука.</p>
       </div>
       <div class="preview">
         <h3>Предпросмотр</h3>
@@ -38,7 +38,10 @@
   const el = selector => dialog.querySelector(selector);
   const fileInput = el('[type=file]'), range = el('[type=range]');
   const gallery = el('.gallery'), alert = el('[role=alert]');
-  const library = new Map();
+  const library = new Map([
+    ['builtin:madara', {name:'Мадара', url:'madara.mp4', video:true, builtIn:true}],
+    ['builtin:jackpot', {name:'Казино', url:'jackpot.mp4', video:true, builtIn:true}]
+  ]);
   let active = '', draft = '', scale = 100, gifMode = false, busy = false;
   let placement, database, loaded;
 
@@ -56,6 +59,8 @@
       clipPath: cut > 0 ? 'inset(-20% -20% ' + cut + 'px -20%)' : 'none'
     });
     hub.hidden = false;
+    const video = hub.querySelector('video');
+    if (video?.paused) video.play().catch(() => {});
   }
   window.addEventListener('resize', position);
   document.addEventListener('fullscreenchange', position);
@@ -72,6 +77,7 @@
     hide() {
       placement = null;
       hub.hidden = true;
+      hub.querySelector("video")?.pause();
     }
   };
 
@@ -84,7 +90,7 @@
     });
   }
   function remember(row) {
-    library.set(row.id, {name:row.name, url:URL.createObjectURL(row.file)});
+    library.set(row.id, {name:row.name, url:URL.createObjectURL(row.file), video:!!row.video});
   }
   async function load() {
     try {
@@ -105,19 +111,47 @@
       renderHub();
     } catch {
       database = null;
-      el('.library p').textContent = 'Хранилище недоступно. GIF останутся до перезагрузки страницы.';
+      el('.library p').textContent = 'Хранилище недоступно. Файлы останутся до перезагрузки страницы.';
     }
   }
+  function createMedia(entry, thumbnail = false) {
+    const media = document.createElement(entry.video ? 'video' : 'img');
+    if (entry.video) {
+      media.muted = media.defaultMuted = true;
+      media.playsInline = media.loop = true;
+      media.preload = thumbnail ? 'metadata' : 'auto';
+      media.autoplay = !thumbnail;
+      media.setAttribute('aria-label',entry.name);
+    } else {
+      media.alt = entry.name;
+      if (thumbnail) media.loading = 'lazy';
+    }
+    media.src = entry.url + (entry.video && thumbnail ? '#t=0.01' : '');
+    return media;
+  }
+  function showMedia(clip, id, zoom) {
+    let media = clip.querySelector('img,video');
+    if (media && media.dataset.id !== id) {
+      if (media.tagName === 'VIDEO') media.pause();
+      media.removeAttribute('src');
+      media.remove();
+      media = null;
+    }
+    if (!id) return;
+    if (!media) {
+      media = createMedia(library.get(id));
+      media.dataset.id = id;
+      clip.prepend(media);
+    }
+    media.style.transform = 'scale(' + zoom / 100 + ')';
+  }
   function renderHub() {
-    const img = hub.querySelector('img');
-    img.parentNode.hidden = !active;
-    if (active) {
-      img.src = library.get(active).url;
-      img.style.transform = 'scale(' + scale/100 + ')';
-    } else img.removeAttribute('src');
+    const clip = hub.querySelector('.hub-clip');
+    clip.hidden = !active;
+    showMedia(clip, active, scale);
   }
   function preview() {
-    const img = el('.mini-wheel img');
+    const clip = el('.mini-wheel .hub-clip');
     const show = gifMode && library.has(draft);
     el('.counter').setAttribute('aria-pressed', !gifMode);
     el('.gif').setAttribute('aria-pressed', gifMode);
@@ -125,20 +159,18 @@
     el('label').hidden = !gifMode;
     el('strong').hidden = show;
     el('strong').textContent = placement?.count || 0;
-    img.hidden = !show;
-    if (show) {
-      const url = library.get(draft).url;
-      if (img.src !== url) img.src = url;
-      img.style.transform = 'scale(' + range.value/100 + ')';
-    } else img.removeAttribute('src');
+    showMedia(clip, show ? draft : '', range.value);
     range.disabled = !show;
     el('output').textContent = range.value + '%';
     el('.apply').disabled = busy || (gifMode && !show);
     el('.upload').disabled = busy;
     for (const item of gallery.children) {
       item.firstChild.setAttribute('aria-pressed', item.dataset.id === draft);
-      item.lastChild.disabled = busy || item.dataset.id === active;
-      item.lastChild.title = item.dataset.id === active ? 'Сначала смените центр колеса' : 'Удалить GIF';
+      const remove = item.querySelector('.remove');
+      if (remove) {
+        remove.disabled = busy || item.dataset.id === active;
+        remove.title = item.dataset.id === active ? 'Сначала смените центр колеса' : 'Удалить файл';
+      }
     }
   }
   function thumbnails() {
@@ -148,11 +180,8 @@
       tile.dataset.id = id;
       const button = document.createElement('button');
       button.title = entry.name;
-      const img = document.createElement('img');
-      img.alt = entry.name;
-      img.loading = 'lazy';
-      img.src = entry.url;
-      button.append(img);
+      button.setAttribute('aria-label', entry.name);
+      button.append(createMedia(entry, true));
       button.onclick = () => { draft = id; preview(); };
       const remove = document.createElement('button');
       remove.className = 'remove';
@@ -168,16 +197,38 @@
           library.delete(id);
           if (draft === id) draft = library.keys().next().value || '';
           tile.remove();
-        } catch { alert.textContent = 'Не удалось удалить GIF.'; }
+        } catch { alert.textContent = 'Не удалось удалить файл.'; }
         finally { busy = false; preview(); }
       };
-      tile.append(button,remove);
+      tile.append(button);
+      if (!entry.builtIn) tile.append(remove);
       gallery.append(tile);
     }
     preview();
   }
   async function validate(file) {
     const signature = await file.slice(0,6).text();
+    if (await file.slice(4,8).text() === 'ftyp') {
+      const video = document.createElement('video');
+      video.muted = video.playsInline = true;
+      video.preload = 'auto';
+      const url = URL.createObjectURL(file);
+      let timer;
+      try {
+        await new Promise((resolve,reject) => {
+          timer = setTimeout(reject, 15000);
+          video.onloadeddata = () => video.videoWidth && video.videoHeight ? resolve() : reject();
+          video.onerror = reject;
+          video.src = url;
+        });
+        return true;
+      } finally {
+        clearTimeout(timer);
+        video.removeAttribute('src');
+        video.load();
+        URL.revokeObjectURL(url);
+      }
+    }
     if (signature !== 'GIF87a' && signature !== 'GIF89a') throw Error();
     const img = new Image();
     img.src = URL.createObjectURL(file);
@@ -191,14 +242,15 @@
     preview();
     alert.textContent = '';
     for (const file of files) {
-      try { await validate(file); }
-      catch { alert.textContent = 'Выберите исправный GIF.'; continue; }
+      let video;
+      try { video = await validate(file); }
+      catch { alert.textContent = 'Выберите GIF или поддерживаемый браузером MP4.'; continue; }
       try {
-        const row = {id:crypto.randomUUID(), file, name:file.name};
+        const row = {id:crypto.randomUUID(), file, name:file.name, video:!!video};
         if (database) await transaction(store => store.put(row));
         remember(row);
         draft = row.id;
-      } catch { alert.textContent = 'Не удалось сохранить GIF. Проверьте свободное место.'; }
+      } catch { alert.textContent = 'Не удалось сохранить файл. Проверьте свободное место.'; }
     }
     busy = false;
     if (!dialog.open) return;
@@ -234,7 +286,7 @@
   range.oninput = preview;
   dialog.onclose = () => {
     gallery.replaceChildren();
-    el('.mini-wheel img').removeAttribute('src');
+    showMedia(el('.mini-wheel .hub-clip'), '', 100);
     canvas.focus({preventScroll:true});
   };
   // Do not pass an editor shortcut or a touch on the dialog to the player.

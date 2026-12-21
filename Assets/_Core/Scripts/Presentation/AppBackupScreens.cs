@@ -51,7 +51,7 @@ namespace AnimeWheel.Presentation
             {
                 if (randomBusy || spinning != null)
                 {
-                    Notify("Восстановление копии", "Дождитесь окончания крутки или пропустите анимацию.");
+                    Notify("Восстановление копии", "Дождитесь окончания крутки.");
                     return;
                 }
                 if (!ChangeData(() => MergeBackup(incoming, replace.value)))

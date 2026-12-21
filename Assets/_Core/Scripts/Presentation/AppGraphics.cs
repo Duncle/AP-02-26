@@ -34,6 +34,13 @@ namespace AnimeWheel.Presentation
 
             switch (icon)
             {
+                case "palette":
+                    Circle(12, 12, 10);
+                    Circle(6, 12, 1.6f, true);
+                    Circle(10, 7, 1.6f, true);
+                    Circle(16, 8, 1.6f, true);
+                    Circle(15, 16, 2.4f);
+                    break;
                 case "home":
                     Line(2, 11, 12, 3, 22, 11);
                     Line(5, 10, 5, 21, 10, 21, 10, 15, 14, 15, 14, 21, 19, 21, 19, 10);
@@ -246,6 +253,8 @@ namespace AnimeWheel.Presentation
         private readonly bool[] reddit;
         private readonly Texture2D circuit;
         private readonly int highlight;
+        private readonly bool space;
+        private Color Neon => Color.Lerp(theme[Role.Accent], new Color32(32, 174, 255, 255), .8f);
         private readonly VisualElement rotor;
         private readonly VisualElement rim;
         private readonly Label caption;
@@ -253,13 +262,14 @@ namespace AnimeWheel.Presentation
         private readonly List<(VisualElement Box, Label Outline, Label Text)> labels = new();
 
         public WheelGraphic(AppThemes theme, IReadOnlyList<string> names, bool elimination,
-            IReadOnlyList<int> weights, IReadOnlyList<Color> colors, bool[] reddit, int highlight)
+            IReadOnlyList<int> weights, IReadOnlyList<Color> colors, bool[] reddit, int highlight, bool space)
         {
             this.theme = theme;
             this.names = names;
             this.colors = colors;
             this.reddit = reddit;
             this.highlight = highlight;
+            this.space = space;
             if (Array.IndexOf(reddit, true) >= 0)
                 circuit = Resources.Load<Texture2D>("RedditCircuit");
             boundaries = new float[names.Count + 1];
@@ -333,9 +343,14 @@ namespace AnimeWheel.Presentation
             float bearing = Mathf.Repeat(-angle, 360f);
             int index = Array.BinarySearch(boundaries, bearing);
             index = Math.Min(names.Count - 1, index < 0 ? ~index - 1 : index);
-            if (index == pointed) return;
+            PointAt(index);
+        }
+
+        public void PointAt(int index)
+        {
+            if (index < 0 || index == pointed || PointerTitle == null) return;
             pointed = index;
-            PointerTitle.text = names[index];
+            PointerTitle.text = names[index].Replace('\r', ' ').Replace('\n', ' ');
             PointerTitle.tooltip = names[index];
             PointerColor.style.backgroundColor = reddit[index] ? (Color)new Color32(255, 78, 16, 255) : colors[index];
             PointerColor[0].style.display = reddit[index] ? DisplayStyle.Flex : DisplayStyle.None;
@@ -432,11 +447,23 @@ namespace AnimeWheel.Presentation
             DrawSurface(context, center, radius, false);
             if (circuit != null) DrawSurface(context, center, radius, true);
             if (highlight >= 0) DrawSpotlight(context.painter2D, center, radius);
-            if (names.Count is < 2 or > 32 || highlight >= 0)
+            if (space)
+            {
+                var rings = context.painter2D;
+                rings.lineWidth = 1f;
+                rings.strokeColor = new Color(1, 1, 1, .17f);
+                for (int i = 0; i < 2; i++)
+                {
+                    rings.BeginPath();
+                    rings.Arc(center, radius * (i == 0 ? .66f : .91f), 0, 360);
+                    rings.Stroke();
+                }
+            }
+            if (names.Count < 2 || names.Count > (space ? 100 : 32) || highlight >= 0)
                 return;
             Painter2D pen = context.painter2D;
             pen.lineWidth = Mathf.Clamp(radius / 204f, 0.7f, 2.5f);
-            pen.strokeColor = theme[Role.Background];
+            pen.strokeColor = space ? new Color(.93f, .98f, 1, .8f) : theme[Role.Background];
             pen.BeginPath();
             for (int i = 0; i < names.Count; i++)
             {
@@ -499,7 +526,10 @@ namespace AnimeWheel.Presentation
                         Vector2 offset = direction * Stops[k];
                         Color tint = textured ? Color.white :
                             Color.Lerp(colors[i], Light[k] > 0 ? Color.white : Color.black, Mathf.Abs(Light[k]));
-                        if (dim) tint = Color.Lerp(tint, textured ? Color.black : theme[Role.Background], .78f);
+                        if (space && !textured)
+                        tint = Color.Lerp(tint, k < 3 ? Color.white : theme[Role.Background],
+                            k < 3 ? .28f * (3 - k) / 3 : .28f * (k - 3) / 3);
+                    if (dim) tint = Color.Lerp(tint, textured ? Color.black : theme[Role.Background], .78f);
                         mesh.SetNextVertex(new Vertex
                         {
                             position = new Vector3(center.x + offset.x * radius, center.y + offset.y * radius, Vertex.nearZ),
@@ -523,8 +553,24 @@ namespace AnimeWheel.Presentation
             if (!GetGeometry(out Vector2 center, out float radius))
                 return;
             Painter2D pen = context.painter2D;
-            pen.strokeColor = theme[Role.Gold];
-            pen.lineWidth = 2.5f;
+            if (space)
+            {
+                Halo(radius + 9, 2, .38f);
+                Halo(radius + 3, 10, .09f);
+                Halo(radius + 2, 5, .25f);
+                Halo(radius * HubRatio + 3, 8, .25f);
+                Halo(radius * HubRatio + 2, 2, .9f);
+            }
+            pen.strokeColor = space ? Neon : theme[Role.Gold];
+            pen.lineWidth = space ? 3f : 2.5f;
+            void Halo(float r, float width, float alpha)
+            {
+                pen.lineWidth = width;
+                pen.strokeColor = Neon * new Color(1, 1, 1, alpha);
+                pen.BeginPath();
+                pen.Arc(center, r, 0, 360);
+                pen.Stroke();
+            }
             pen.BeginPath();
             pen.Arc(center, radius, 0, 360);
             pen.ClosePath();
@@ -535,6 +581,7 @@ namespace AnimeWheel.Presentation
             }
             pen.Stroke();
 
+            if (space) pen.strokeColor = Color.Lerp(Neon, Color.white, .75f);
             pen.fillColor = theme[Role.Background];
             pen.BeginPath();
             pen.Arc(center, radius * HubRatio, 0, 360);
@@ -549,6 +596,24 @@ namespace AnimeWheel.Presentation
             pen.lineJoin = LineJoin.Round;
             pen.lineWidth = 1.4f;
             pen.BeginPath();
+            if (space)
+            {
+                pen.fillColor = Neon;
+                pen.strokeColor = theme[Role.Gold];
+                pen.MoveTo(new Vector2(center.x, 1));
+                pen.LineTo(new Vector2(center.x - arrow * .72f, top + 5));
+                pen.LineTo(new Vector2(center.x, top + 2 * arrow));
+                pen.LineTo(new Vector2(center.x + arrow * .72f, top + 5));
+                pen.ClosePath();
+                pen.Fill();
+                pen.Stroke();
+                pen.strokeColor = Color.white;
+                pen.BeginPath();
+                pen.MoveTo(new Vector2(center.x, 4));
+                pen.LineTo(new Vector2(center.x, top + 1.6f * arrow));
+                pen.Stroke();
+                return;
+            }
             pen.MoveTo(new Vector2(center.x - arrow, Mathf.Max(2, top)));
             pen.LineTo(new Vector2(center.x + arrow, Mathf.Max(2, top)));
             pen.LineTo(new Vector2(center.x, top + arrow * 1.85f));
@@ -577,6 +642,78 @@ namespace AnimeWheel.Presentation
 
     internal static class WheelDecorations
     {
+        public static VisualElement StylePreview(AppThemes theme, bool space)
+        {
+            var icon = new VisualElement { pickingMode = PickingMode.Ignore };
+            icon.style.width = icon.style.height = 24;
+            icon.style.marginRight = 9;
+            icon.generateVisualContent += context =>
+            {
+                var pen = context.painter2D;
+                var center = new Vector2(12, 12);
+                for (int i = 0; i < 6; i++)
+                {
+                    pen.fillColor = space ? Color.Lerp(theme[Role.Background], theme[Role.Accent], i * .12f)
+                        : theme[Role.Wheel1 + i * 5];
+                    pen.BeginPath();
+                    pen.MoveTo(center);
+                    pen.Arc(center, 11, i * 60, i * 60 + 60);
+                    pen.ClosePath();
+                    pen.Fill();
+                }
+                pen.lineWidth = 1.6f;
+                pen.strokeColor = space ? new Color32(80, 196, 255, 255) : theme[Role.Gold];
+                pen.BeginPath();
+                pen.Arc(center, 11, 0, 360);
+                pen.Stroke();
+                pen.fillColor = theme[Role.Text];
+                pen.BeginPath();
+                pen.Arc(center, 3, 0, 360);
+                pen.Fill();
+            };
+            return icon;
+        }
+
+        public static VisualElement Starfield(AppThemes theme, WheelGraphic wheel)
+        {
+            var layer = new VisualElement { pickingMode = PickingMode.Ignore };
+            layer.AddToClassList("absolute");
+            layer.generateVisualContent += context =>
+            {
+                var pen = context.painter2D;
+                var bounds = wheel.layout;
+                float radius = bounds.width * .5f - 15f;
+                if (!(radius > 0)) return;
+                float time = Time.unscaledTime;
+                for (int i = 0; i < 94; i++)
+                {
+                    float depth = Mathf.Repeat(i * .7548777f, 1f);
+                    float phase = i * 2.39996f + time * (.03f + depth * .09f);
+                    float pulse = .5f + .5f * Mathf.Sin(time * (1.3f + depth) + i * .93f);
+                    float distance = radius + 5 + depth * radius * .4f + 4 * pulse;
+                    Vector2 pos = bounds.center + new Vector2(Mathf.Cos(phase), Mathf.Sin(phase)) * distance;
+                    if (!layer.contentRect.Contains(pos)) continue;
+                    Color c = i % 4 == 0 ? theme[Role.Gold] :
+                        Color.Lerp(new Color32(105, 189, 255, 255), theme[Role.Accent], depth);
+                    float size = (1.1f + 1.5f * pulse) * (1f - .5f * depth);
+                    pen.fillColor = c * new Color(1, 1, 1, .12f * pulse);
+                    pen.BeginPath();
+                    pen.Arc(pos, size * 2.8f, 0, 360);
+                    pen.Fill();
+                    pen.strokeColor = c * new Color(1, 1, 1, .28f + .72f * pulse);
+                    pen.lineWidth = 1.3f;
+                    pen.BeginPath();
+                    pen.MoveTo(pos - Vector2.right * size);
+                    pen.LineTo(pos + Vector2.right * size);
+                    pen.MoveTo(pos - Vector2.up * size);
+                    pen.LineTo(pos + Vector2.up * size);
+                    pen.Stroke();
+                }
+            };
+            layer.schedule.Execute(layer.MarkDirtyRepaint).Every(40);
+            return layer;
+        }
+
         public static VisualElement RedditBadge()
         {
             var badge = new VisualElement { pickingMode = PickingMode.Ignore };
