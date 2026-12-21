@@ -244,6 +244,46 @@
       devicePixelRatio: 1,
       autoSyncPersistentDataPath: true
     };
+    // Unity Web stores files in /idbfs/<hash of the page directory>.
+    // Copy the old Pages save once, before Unity mounts its filesystem.
+    async function migratePagesSave() {
+      if (new URL(".", location.href).href !== "https://duncle.github.io/AP-02-26_AnimeWheel/") return;
+      const from = "/idbfs/57e8fd256cf8bfcfc0bd445272b7f3ab";
+      const to = "/idbfs/ebe003728bd2aa7d13c3b79dafe8edd8";
+      await new Promise((resolve, reject) => {
+        const open = indexedDB.open("/idbfs");
+        // On a fresh browser let Unity create the database with its own schema.
+        open.onupgradeneeded = () => open.transaction.abort();
+        open.onerror = () => open.error.name === "AbortError" ? resolve() : reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          if (!db.objectStoreNames.contains("FILE_DATA")) {
+            db.close();
+            resolve();
+            return;
+          }
+          const tx = db.transaction("FILE_DATA", "readwrite");
+          tx.oncomplete = () => resolve();
+          tx.onabort = () => reject(tx.error);
+          const files = tx.objectStore("FILE_DATA");
+          const existing = files.getKey(to);
+          existing.onsuccess = () => {
+            if (existing.result !== undefined) return;
+            const source = files.openCursor(IDBKeyRange.bound(from, from + "/\uffff"));
+            source.onsuccess = () => {
+              const cursor = source.result;
+              if (!cursor) return;
+              const suffix = cursor.key.slice(from.length);
+              if (!suffix.endsWith(".lock") && !suffix.endsWith(".tmp"))
+                files.add(cursor.value, to + suffix);
+              cursor.continue();
+            };
+          };
+          db.close();
+        };
+      });
+    }
+
     function showLoadError() {
       failed = true;
       cancelAnimationFrame(frame);
@@ -259,6 +299,7 @@
     loader.onerror = showLoadError;
     loader.onload = async () => {
       try {
+        await migratePagesSave();
         await createUnityInstance(canvas, config, value => updateProgress(Math.min(99, Math.floor(value * 100))));
         await menuReady;
         updateProgress(100);

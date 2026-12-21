@@ -13,7 +13,7 @@ PlayerSettings:
   useOnDemandResources: 0
   accelerometerFrequency: 60
   companyName: DefaultCompany
-  productName: AP-01-26_AnimeWheel
+  productName: AP-02-26_AnimeWheel
   defaultCursor: {fileID: 0}
   cursorHotspot: {x: 0, y: 0}
   m_SplashScreenBackgroundColor: {r: 0.13725491, g: 0.12156863, b: 0.1254902, a: 1}
@@ -604,14 +604,14 @@ PlayerSettings:
   editorAssembliesCompatibilityLevel: 1
   m_RenderingPath: 1
   m_MobileRenderingPath: 1
-  metroPackageName: AP-01-26_AnimeWheel
+  metroPackageName: AP-02-26_AnimeWheel
   metroPackageVersion: 
   metroCertificatePath: 
   metroCertificatePassword: 
   metroCertificateSubject: 
   metroCertificateIssuer: 
   metroCertificateNotAfter: 0000000000000000
-  metroApplicationDescription: AP-01-26_AnimeWheel
+  metroApplicationDescription: AP-02-26_AnimeWheel
   wsaImages: {}
   metroTileShortName: 
   metroTileShowName: 0
@@ -685,7 +685,7 @@ PlayerSettings:
   cloudProjectId: 5c57add3-de01-4701-a9d9-37f8a50a6467
   framebufferDepthMemorylessMode: 0
   qualitySettingsNames: []
-  projectName: AP-01-26_AnimeWheel
+  projectName: AP-02-26_AnimeWheel
   organizationId: berkenns
   cloudEnabled: 0
   legacyClampBlendShapeWeights: 0
