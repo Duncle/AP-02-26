@@ -40,9 +40,9 @@ namespace AnimeWheel.Infrastructure
         public List<string> TitleIds = new();
         public List<CandidateWeight> Weights = new();
 
-        public int WeightOf(string id) => Weights?.Find(item => item.Id == id)?.Value ?? 1;
+        public double WeightOf(string id) => Weights?.Find(item => item.Id == id)?.Value ?? 1;
 
-        public void SetWeight(string id, int value)
+        public void SetWeight(string id, double value)
         {
             Weights ??= new List<CandidateWeight>();
             Weights.RemoveAll(item => item.Id == id);

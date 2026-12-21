@@ -497,7 +497,7 @@ namespace AnimeWheel.Presentation
         private void OpenChoices(ChoiceField field, string[] options) =>
             OpenChoices(field, options, field.value, field.Choose);
 
-        private void OpenChoices(Button field, string[] options, string current, Action<string> select)
+        private void OpenChoices(Button field, string[] options, string current, Action<string> select, bool wheelStyles = false)
         {
             CloseChoices();
             choiceAnchor = field;
@@ -514,7 +514,7 @@ namespace AnimeWheel.Presentation
             menu.AddToClassList("edge");
             shade.Add(menu);
             Rect rect = app.WorldToLocal(field.worldBound);
-            float width = Mathf.Min(Mathf.Max(rect.width, current == null ? 211 : 175), app.layout.width - 16);
+            float width = Mathf.Min(Mathf.Max(rect.width, wheelStyles ? 222 : current == null ? 211 : 175), app.layout.width - 16);
             float below = app.layout.height - rect.yMax - 12;
             float height = Mathf.Min(options.Length * 40 + 10, 290);
             bool above = below < height && rect.yMin > below;
@@ -535,6 +535,8 @@ namespace AnimeWheel.Presentation
                     CloseChoices();
                     select(option);
                 }, active ? "primary" : "flat", active ? "check" : null);
+                if (wheelStyles)
+                    item.Insert(0, WheelDecorations.StylePreview(themes, option == options[1]));
                 item.AddToClassList("choice-item");
                 item.AddToClassList("edge");
                 menu.Add(item);

@@ -28,7 +28,7 @@ namespace AnimeWheel.Infrastructure
         {
             public string name;
             public string adviser;
-            public int amount = 1;
+            public double amount = 1;
         }
 
         [Serializable]
@@ -41,7 +41,7 @@ namespace AnimeWheel.Infrastructure
         private sealed class PointaucLot
         {
             public string name;
-            public int amount = 1;
+            public double amount = 1;
             public PointaucContributor[] contributors;
             public string[] investors;
         }
@@ -157,7 +157,7 @@ namespace AnimeWheel.Infrastructure
             return line.Replace("\r\n", " ").Replace('\r', ' ').Replace('\n', ' ');
         }
 
-        private static WheelCandidate ReadTitle(string line, int number, int weight = 1)
+        private static WheelCandidate ReadTitle(string line, int number, double weight = 1)
         {
             int delimiter = line.IndexOf(" # ", StringComparison.Ordinal);
             string name = delimiter < 0 ? line : line[..delimiter];
@@ -176,12 +176,12 @@ namespace AnimeWheel.Infrastructure
             return entries;
         }
 
-        private static int ParticipantWeight(string amount, int line)
+        private static double ParticipantWeight(string amount, int line)
         {
             if (amount.Length == 0)
                 return 1;
-            if (!int.TryParse(amount, NumberStyles.Integer, CultureInfo.InvariantCulture, out int weight))
-                throw new FormatException($"Строка {line}: вес должен быть целым числом.");
+            if (!WheelWeight.TryParse(amount, out double weight))
+                throw new FormatException($"Строка {line}: {WheelWeight.Hint}");
             return weight;
         }
 
@@ -338,8 +338,8 @@ namespace AnimeWheel.Infrastructure
                         break;
                     case "entry":
                         if (!packs.TryGetValue(values[9], out TextPack target) ||
-                            !int.TryParse(values[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out int weight))
-                            throw CsvError(row, "проверьте пак и целочисленный вес.");
+                            !WheelWeight.TryParse(values[3], out double weight))
+                            throw CsvError(row, "проверьте пак и вес с точностью до сотых.");
                         var entry = CreateParticipant(values[2], values[4], weight, $"Строка {row.Line}");
                         entry.Id = id;
                         target.Entries.Add(entry);
@@ -356,12 +356,12 @@ namespace AnimeWheel.Infrastructure
             row.Fields[0].Trim().Equals("name", StringComparison.OrdinalIgnoreCase) &&
             row.Fields[1].Trim().Equals("amount", StringComparison.OrdinalIgnoreCase);
 
-        private static WheelCandidate CreateParticipant(string name, string adviser, int weight, string position)
+        private static WheelCandidate CreateParticipant(string name, string adviser, double weight, string position)
         {
             if (string.IsNullOrWhiteSpace(name))
                 throw new FormatException($"{position}: введите название.");
-            if (weight < 1 || weight > 1000)
-                throw new FormatException($"{position}: вес должен быть от 1 до 1000.");
+            if (!WheelWeight.Valid(weight))
+                throw new FormatException($"{position}: {WheelWeight.Hint}");
             return new WheelCandidate { Id = Guid.NewGuid().ToString("N"), Name = name.Trim(), Weight = weight, Adviser = adviser ?? "" };
         }
 
@@ -386,14 +386,14 @@ namespace AnimeWheel.Infrastructure
                     !groupIds.Add(group.Id) || !names.Add(AnimeData.NameKey(group.Name)) || group.TitleIds == null ||
                     group.TitleIds.Any(id => !ids.Contains(id)) || group.TitleIds.Distinct().Count() != group.TitleIds.Count ||
                     group.Weights != null && (group.Weights.Any(w => w == null || !group.TitleIds.Contains(w.Id) ||
-                        w.Value is < 1 or > 1000) || group.Weights.Select(w => w.Id).Distinct().Count() != group.Weights.Count))
+                        !WheelWeight.Valid(w.Value)) || group.Weights.Select(w => w.Id).Distinct().Count() != group.Weights.Count))
                     throw new FormatException("В копии каталога есть некорректная группа или ссылка на тайтл.");
             }
             foreach (TextPack pack in data.Packs)
             {
                 if (pack == null || string.IsNullOrWhiteSpace(pack.Name) || !names.Add(AnimeData.NameKey(pack.Name)) ||
                     pack.Entries == null || pack.Entries.Count is 0 or > 1000 || pack.Entries.Any(entry => entry == null ||
-                        string.IsNullOrWhiteSpace(entry.Id) || string.IsNullOrWhiteSpace(entry.Name) || entry.Weight < 1 || entry.Weight > 1000) ||
+                        string.IsNullOrWhiteSpace(entry.Id) || string.IsNullOrWhiteSpace(entry.Name) || !WheelWeight.Valid(entry.Weight)) ||
                     pack.Entries.Select(entry => entry.Id).Distinct().Count() != pack.Entries.Count)
                     throw new FormatException("В копии каталога есть некорректный пак.");
             }

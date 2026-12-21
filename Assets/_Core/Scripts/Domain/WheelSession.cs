@@ -1,10 +1,25 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Globalization;
 using System.Security.Cryptography;
 
 namespace AnimeWheel.Domain
 {
+    internal static class WheelWeight
+    {
+        public const string Hint = "Вес от 0,01 до 1000, до двух знаков после запятой.";
+
+        public static bool Valid(double value) =>
+            value >= 0.01 && value <= 1000 && Math.Round(value, 2) == value;
+
+        public static bool TryParse(string text, out double value) =>
+            double.TryParse((text ?? "").Trim().Replace(',', '.'), NumberStyles.AllowDecimalPoint,
+                CultureInfo.InvariantCulture, out value) && Valid(value);
+
+        public static string Format(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
+    }
+
     internal enum WheelMode { Ordinary, Elimination, Tournament }
     internal enum MatchStage { Qualification, Quarterfinal, Semifinal, Final }
 
@@ -15,7 +30,7 @@ namespace AnimeWheel.Domain
         public string Name;
         public string Adviser;
         public bool Reddit;
-        public int Weight = 1;
+        public double Weight = 1;
     }
 
     [Serializable]
@@ -40,6 +55,7 @@ namespace AnimeWheel.Domain
         public int Number;
         public int Match = -1;
         public int Choice;
+        public bool Discarded;
         public int Seconds;
         public int ExternalOffset = -1;
         public List<int> Words = new();
@@ -53,7 +69,7 @@ namespace AnimeWheel.Domain
         public readonly double SpinChance;
         public readonly double WinChance;
 
-        public WheelOption(int index, int weight, int units, int spinTotal, int winTotal)
+        public WheelOption(int index, int weight, int units, long spinTotal, int winTotal)
         {
             Index = index;
             Weight = weight;
@@ -87,6 +103,8 @@ namespace AnimeWheel.Domain
         public int ExternalCursor;
         public int DrawExternalOffset = -1;
         public List<WheelCandidate> Candidates = new();
+        // Keep the original draw ranges for integer-only sessions and legacy replays.
+        public int WeightScale => Candidates.Any(item => item.Weight % 1 != 0) ? 100 : 1;
         public int[] LiveWeights;
         public int[] SectorRgb;
         public List<int> DrawWords = new();
@@ -111,13 +129,14 @@ namespace AnimeWheel.Domain
             if (!Enum.IsDefined(typeof(WheelMode), mode) ||
                 snapshot.Count < (mode == WheelMode.Ordinary ? 1 : 2) || snapshot.Count > 1000)
                 throw new ArgumentException("Для этого режима требуется допустимое число участников, максимум 1000.");
-            if (snapshot.Any(item => item.Weight < 1 || item.Weight > 1000))
-                throw new ArgumentException("Вес должен быть целым числом от 1 до 1000.");
+            if (snapshot.Any(item => !WheelWeight.Valid(item.Weight)))
+                throw new ArgumentException(WheelWeight.Hint);
             if (groupSize < 2 || groupSize > 16 || minimumSeconds < 0 ||
                 maximumSeconds < minimumSeconds || (minimumSeconds == 0 && maximumSeconds != 0) ||
                 timings != null && !timings.Valid())
                 throw new ArgumentException("Проверьте размер группы и длительность крутки.");
 
+            int scale = snapshot.Any(item => item.Weight % 1 != 0) ? 100 : 1;
             var session = new WheelSession
             {
                 Id = Guid.NewGuid().ToString("N"),
@@ -126,7 +145,7 @@ namespace AnimeWheel.Domain
                 MinimumSeconds = minimumSeconds, MaximumSeconds = maximumSeconds,
                 Timings = timings?.Copy() ?? new SpinTimings(),
                 Candidates = snapshot,
-                LiveWeights = snapshot.Select(item => item.Weight).ToArray()
+                LiveWeights = snapshot.Select(item => (int)Math.Round(item.Weight * scale)).ToArray()
             };
             if (!deferDraw)
                 session.InitializeDraw();
@@ -138,14 +157,15 @@ namespace AnimeWheel.Domain
         public WheelOption[] MatchOptions(int index)
         {
             var slots = Matches[index].Slots;
+            int scale = WeightScale;
             int[] weights = slots.Select(BranchWeight).ToArray();
             int total = weights.Sum();
-            int tournament = Candidates.Sum(item => item.Weight);
+            int tournament = Candidates.Sum(item => (int)Math.Round(item.Weight * scale));
             return slots.Select((slot, i) =>
                 new WheelOption(Resolve(slot), weights[i], weights[i], total, tournament)).ToArray();
 
             int BranchWeight(MatchSlot slot) => slot.Match < 0
-                ? Candidates[slot.Candidate].Weight
+                ? (int)Math.Round(Candidates[slot.Candidate].Weight * scale)
                 : Matches[slot.Match].Slots.Sum(BranchWeight);
         }
 
@@ -159,7 +179,7 @@ namespace AnimeWheel.Domain
             int[] indices = Enumerable.Range(0, Candidates.Count).Where(index => LiveWeights[index] > 0).ToArray();
             int total = indices.Sum(index => LiveWeights[index]);
             bool eliminating = Mode == WheelMode.Elimination && indices.Length > 1;
-            int spinTotal = eliminating ? (indices.Length - 1) * total : total;
+            long spinTotal = eliminating ? (indices.Length - 1L) * total : total;
             return indices.Select(index =>
             {
                 int weight = LiveWeights[index];
@@ -211,7 +231,7 @@ namespace AnimeWheel.Domain
             using var generator = words == null ? RandomNumberGenerator.Create() : null;
             var buffer = new byte[2];
             int ReadWord() => words == null ? LocalWord(generator, buffer) : words();
-            int selected = options.Count == 1 ? 0 : NextInt(ReadWord, options.Sum(item => item.Units), step.Words);
+            long selected = options.Count == 1 ? 0 : DrawTicket(ReadWord, options.Sum(item => (long)item.Units), step.Words);
             foreach (WheelOption option in options)
             {
                 step.Choice = option.Index;
@@ -225,6 +245,16 @@ namespace AnimeWheel.Domain
                 step.ExternalOffset = -1;
             Prepared.Add(step);
             return step;
+        }
+
+        public bool Discard(int number)
+        {
+            if (!Active || Pending == null || Pending.Number != number)
+                return false;
+            Pending.Discarded = true;
+            Journal.Add(Pending);
+            Prepared.Clear();
+            return true;
         }
 
         public bool Apply(int number)
@@ -337,6 +367,26 @@ namespace AnimeWheel.Domain
         {
             generator.GetBytes(buffer);
             return (buffer[0] << 8) | buffer[1];
+        }
+
+        // Elimination sums (n - 1) * total. With hundredths this can exceed 32 bits.
+        private static long DrawTicket(Func<int> read, long upper, List<int> words)
+        {
+            if (upper <= int.MaxValue) return NextInt(read, (int)upper, words);
+            const long space = 1L << 48;
+            long limit = space - space % upper;
+            while (true)
+            {
+                long value = 0;
+                for (int i = 0; i < 3; i++)
+                {
+                    int word = read();
+                    if ((uint)word > ushort.MaxValue) throw new FormatException("Некорректное случайное число.");
+                    words.Add(word);
+                    value = (value << 16) | (uint)word;
+                }
+                if (value < limit) return value % upper;
+            }
         }
 
         private static int NextInt(Func<int> read, int upper, List<int> words)

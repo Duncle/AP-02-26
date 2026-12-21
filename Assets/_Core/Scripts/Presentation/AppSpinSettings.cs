@@ -131,7 +131,7 @@ namespace AnimeWheel.Presentation
             {
                 string title = name.value.Trim();
                 if (title.Length == 0 || selective && SelectedEntries().Count == 0 || !ReadDuration(out int min, out int max) ||
-                    weights.Values.Any(weight => weight < 1 || weight > 1000))
+                    weights.Values.Any(weight => !WheelWeight.Valid(weight)))
                 {
                     message.text = "Проверьте название, состав, длительность и веса.";
                     return;

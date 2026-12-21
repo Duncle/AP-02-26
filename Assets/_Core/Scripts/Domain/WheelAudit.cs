@@ -16,7 +16,7 @@ namespace AnimeWheel.Domain
             var timings = session.Timings ?? new SpinTimings();
             return Hash("{" +
                 "\"candidates\":[" + string.Join(",", session.Candidates.Select(item =>
-                    "{\"id\":" + Quote(item.Id) + ",\"name\":" + Quote(item.Name) + ",\"weight\":" + Number(item.Weight) + "}")) + "]," +
+                    "{\"id\":" + Quote(item.Id) + ",\"name\":" + Quote(item.Name) + ",\"weight\":" + WheelWeight.Format(item.Weight) + "}")) + "]," +
                 "\"elimination\":" + Rules(timings.Elimination) + "," +
                 "\"groupSize\":" + Number(session.GroupSize) + "," +
                 "\"id\":" + Quote(session.Id) + "," +
@@ -66,7 +66,7 @@ namespace AnimeWheel.Domain
             {
                 if (session.Candidates == null || session.Candidates.Any(item => item == null ||
                         string.IsNullOrWhiteSpace(item.Id) || string.IsNullOrWhiteSpace(item.Name)) ||
-                    session.Journal.Count > 2000 || session.Prepared.Count > 1 || session.DrawWords.Count > 10000)
+                    session.Prepared.Count > 1 || session.DrawWords.Count > 10000)
                     return false;
                 var replay = WheelSession.Create(session.Candidates, session.Pack, session.Mode, session.GroupSize,
                     session.MinimumSeconds, session.MaximumSeconds, session.Timings, true);
@@ -75,7 +75,7 @@ namespace AnimeWheel.Domain
                 if (!draw.Consumed)
                     return false;
 
-                int lastSpin = captureLast ? session.Journal.FindLastIndex(step => step.Seconds != 0) : -1;
+                int lastSpin = captureLast ? session.Journal.FindLastIndex(step => step.Seconds != 0 && !step.Discarded) : -1;
                 for (int i = 0; i < session.Journal.Count; i++)
                 {
                     WheelStep recorded = session.Journal[i];
@@ -119,11 +119,15 @@ namespace AnimeWheel.Domain
         {
             var words = new RecordedWords(recorded.Words);
             var step = replay.Prepare(words.Read, recorded.ExternalOffset);
-            return words.Consumed && SameStep(step, recorded) && (!commit || replay.Apply(step.Number));
+            if (!words.Consumed || !commit && recorded.Discarded)
+                return false;
+            if (commit && !(recorded.Discarded ? replay.Discard(step.Number) : replay.Apply(step.Number)))
+                return false;
+            return SameStep(step, recorded);
         }
 
         private static bool SameStep(WheelStep left, WheelStep right) =>
-            left.Number == right.Number && left.Match == right.Match && left.Choice == right.Choice &&
+            left.Discarded == right.Discarded && left.Number == right.Number && left.Match == right.Match && left.Choice == right.Choice &&
             left.Seconds == right.Seconds && left.ExternalOffset == right.ExternalOffset && left.Words.SequenceEqual(right.Words);
 
         private static bool SameMatch(WheelMatch left, WheelMatch right) =>

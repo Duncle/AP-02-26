@@ -193,7 +193,7 @@
 .wheel-column > .wheel-secondary { justify-content: space-between; margin-top: 10px; }
 .wheel-column > .wheel-secondary > .button { margin-left: 8px; }
 .wheel-column > .wheel-winner { max-width: none; }
-.wheel-result { font-size: 36px; -unity-font-style: bold; -unity-text-align: middle-center; white-space: normal; margin: 0; }
+.wheel-result { font-size: 36px; -unity-font-style: bold; -unity-text-align: middle-center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; height: 48px; margin: 0; }
 .wheel-caption { margin: 1px 0 7px; font-size: 17px; }
 .wheel-slot { width: 100%; flex-grow: 1; flex-basis: 0; min-height: 0; overflow: hidden; }
 .wheel-graphic { position: absolute; }
@@ -362,6 +362,7 @@
 .compact .wheel-page .page-header > .actions { margin: 0; }
 .compact .wheel-page .page-header .heading { font-size: 19px; -unity-text-align: middle-center; }
 .compact .wheel-body { flex-direction: column; }
+.compact .wheel-result, .compact .pointer-title { height: 38px; }
 .compact .wheel-result { font-size: 28px; }
 .compact .wheel-caption { font-size: 14px; }
 .compact .wheel-side { min-width: 0; margin: 8px 0 0; padding: 0 7px 6px; }
@@ -370,6 +371,7 @@
 .compact .wheel-main > .wheel-secondary > .button { min-height: 30px; font-size: 13px; }
 .short-window .wheel-page { padding-top: 4px; padding-bottom: 4px; }
 .short-window .wheel-page .page-header { margin-bottom: 4px; padding-bottom: 2px; }
+.short-window .wheel-result, .short-window .pointer-title { height: 28px; }
 .short-window .wheel-result { font-size: 21px; }
 .short-window .wheel-caption { margin-bottom: 2px; font-size: 13px; }
 .short-window .wheel-main > .actions { margin-top: 2px; }
@@ -424,7 +426,8 @@
 .compact .pack-row > .pack-weight { width: 61px; }
 .compact .participant-selection { margin-top: 10px; }
 
-.pointer-title { max-width: 100%; justify-content: center; }
+.pointer-title { width: 100%; height: 48px; flex-wrap: nowrap; flex-shrink: 0; align-items: center; justify-content: center; }
+.compact .wheel-main > .actions > .button { padding-left: 8px; padding-right: 8px; }
 .pointer-title > .participant-dot { width: 25px; height: 25px; border-radius: 13px; margin-right: 10px; flex-shrink: 0; }
 .pointer-title > .wheel-result { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 1; min-width: 0; }
 

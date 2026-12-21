@@ -95,6 +95,16 @@ namespace AnimeWheel.Application
             }
         }
 
+        public bool Discard(string sessionId, int number)
+        {
+            EnsureWritable();
+            WheelSession session = Active;
+            if (session?.Id != sessionId || !session.Discard(number))
+                return false;
+            store.Save();
+            return true;
+        }
+
         public bool Complete(string sessionId, int number)
         {
             EnsureWritable();
@@ -120,7 +130,7 @@ namespace AnimeWheel.Application
         private static void End(WheelSession session)
         {
             if (session.Pending != null)
-                session.Apply(session.Pending.Number);
+                session.Discard(session.Pending.Number);
             if (session.Active)
                 session.Interrupted = true;
             else if (session.Winner >= 0)

@@ -321,7 +321,7 @@ namespace AnimeWheel.Presentation
             VisualElement dialog = Dialog("Импортировать файл");
             dialog.Add(Text("TXT, CSV или JSON", "muted"));
             AddListImport(dialog, ListExchange.ReadParticipants, incoming =>
-                $"Участников {incoming.Count} · с весом выше 1: {incoming.Count(item => item.Weight > 1)}\n" +
+                $"Участников {incoming.Count} · с изменённым весом: {incoming.Count(item => item.Weight != 1)}\n" +
                 string.Join("\n", incoming.Take(5).Select(item => $"{ListExchange.TitleLine(item)} · {item.Weight}")), incoming =>
             {
                 LoadDraft(incoming);

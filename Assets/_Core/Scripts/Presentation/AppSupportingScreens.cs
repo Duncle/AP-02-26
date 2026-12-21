@@ -1238,7 +1238,7 @@ namespace AnimeWheel.Presentation
                 body.Add(Text("Шансы в матче появятся, когда определятся все участники.", "small", "muted", "notice", "edge"));
             if (played && !bye)
             {
-                var step = session.Journal.FirstOrDefault(item => item.Match == index);
+                var step = session.Journal.FirstOrDefault(item => !item.Discarded && item.Match == index);
                 string source = step == null ? "Нет данных" : step.ExternalOffset >= 0 ? "RANDOM.ORG" : "Локальный";
                 var audit = Row("between", "wrap", "battle-link");
                 audit.Add(Text($"Источник · {source}", "small"));

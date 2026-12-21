@@ -183,12 +183,12 @@ namespace AnimeWheel.Presentation
                 row.Add(names);
                 var weight = Field();
                 weight.AddToClassList("pack-weight");
-                weight.tooltip = "Вес от 1 до 1000";
+                weight.tooltip = WheelWeight.Hint;
                 weight.RegisterValueChangedCallback(evt =>
                 {
                     if (row.userData is not WheelCandidate entry)
                         return;
-                    entry.Weight = int.TryParse(evt.newValue, out int n) ? n : 0;
+                    entry.Weight = WheelWeight.TryParse(evt.newValue, out double n) ? n : 0;
                     ValidateWeight(weight, entry);
                 });
                 row.Add(weight);
@@ -214,7 +214,7 @@ namespace AnimeWheel.Presentation
                 adviser.text = entry.Adviser ?? "";
                 adviser.EnableInClassList("hidden", string.IsNullOrEmpty(entry.Adviser));
                 var weight = (TextField)row[1];
-                weight.SetValueWithoutNotify(entry.Weight.ToString());
+                weight.SetValueWithoutNotify(WheelWeight.Format(entry.Weight));
                 ValidateWeight(weight, entry);
             };
 
@@ -290,7 +290,7 @@ namespace AnimeWheel.Presentation
 
             void ValidateWeight(TextField field, WheelCandidate entry)
             {
-                field.EnableInClassList("error-edge", entry.Weight is < 1 or > 1000);
+                field.EnableInClassList("error-edge", !WheelWeight.Valid(entry.Weight));
                 field.AddToClassList("edge");
                 themes.Apply(field);
             }
@@ -376,10 +376,10 @@ namespace AnimeWheel.Presentation
                     error.text = "В текстовом паке должно быть от 1 до 1000 участников.";
                     return;
                 }
-                var invalid = entries.Find(item => item.Weight is < 1 or > 1000);
+                var invalid = entries.Find(item => !WheelWeight.Valid(item.Weight));
                 if (invalid != null)
                 {
-                    error.text = $"Укажите целый вес от 1 до 1000 для «{invalid.Name}».";
+                    error.text = $"«{invalid.Name}». {WheelWeight.Hint}";
                     return;
                 }
                 if (!ChangeData(() =>
