@@ -6,6 +6,61 @@ static void Check(bool ok, string detail)
         throw new Exception(detail);
 }
 
+foreach (var mode in Enum.GetValues<WheelMode>())
+{
+    var pool = Enumerable.Range(0, 12).Select(i => new WheelCandidate
+    {
+        Id = i.ToString(), Name = i < 6 ? "Джокер" : "Реролл", Adviser = "Владелец " + i,
+        Special = i < 6 ? SpecialSector.Joker : SpecialSector.Reroll, Weight = .25 + i
+    }).ToArray();
+    // Replay the same draw with the two roles swapped. Neither role affects the odds.
+    int firstWinner = -1;
+    bool restarted = false;
+    for (int pass = 0; pass < 2; pass++)
+    {
+        var draw = WheelSession.Create(pool, "special", mode, 3, 1, 2, null, true);
+        draw.Automatic = draw.Selective = draw.AnimeSource = true;
+        draw.SourceGroupId = "group";
+        draw.ManifestHash = WheelAudit.ManifestHash(draw);
+        draw.InitializeDraw(() => 4);
+        var original = draw.LiveWeights.ToArray();
+        var skins = draw.Candidates.Select(c => c.Design).ToArray();
+        foreach (var group in draw.Candidates.GroupBy(c => c.Special))
+            Check(group.Select(c => c.Design).OrderBy(n => n).SequenceEqual(Enumerable.Range(0, 6)), "Repeated design");
+        while (draw.Active)
+        {
+            var step = draw.Prepare(() => 4);
+            int preview = draw.PendingWinner();
+            if (preview >= 0)
+            {
+                Check(draw.Discard(step.Number) && draw.Active && draw.PendingWinner() < 0, "Manual reroll ended a session");
+                step = draw.Prepare(() => 4);
+            }
+            Check(draw.Apply(step.Number) && draw.Winner == preview, "Early winner differs from the accepted result");
+            Check(skins.SequenceEqual(draw.Candidates.Select(c => c.Design)), "Artwork changed during the draw");
+        }
+        Check(WheelAudit.Replays(draw) && WheelAudit.ManifestMatches(draw), "Special draw could not be verified");
+        if (pass == 0) firstWinner = draw.Winner;
+        Check(draw.Winner == firstWinner, "Role affected odds");
+        if (draw.WonByReroll)
+        {
+            var next = draw.Restart();
+            Check(next.Active && next.Id != draw.Id && next.ManifestHash != draw.ManifestHash &&
+                next.Journal.Count == 0 && next.Pending == null && next.NextMatch == 0 &&
+                next.LiveWeights.SequenceEqual(original) && next.Automatic && next.Selective && next.AnimeSource &&
+                next.SourceGroupId == "group" && next.Mode == mode && next.GroupSize == 3 &&
+                next.MinimumSeconds == 1 && next.MaximumSeconds == 2 &&
+                next.Candidates.Select(c => (c.Id, c.Adviser, c.Special)).SequenceEqual(pool.Select(c => (c.Id, c.Adviser, c.Special))),
+                "Special restart lost the starting lineup or reused the result");
+            restarted = true;
+        }
+        foreach (var entry in pool)
+            entry.Special = entry.Special == SpecialSector.Joker ? SpecialSector.Reroll : SpecialSector.Joker;
+    }
+    Check(restarted, "Reroll sector did not trigger a restart");
+}
+Console.WriteLine("Special sectors, final preview and full session restart OK");
+
 foreach (string raw in new[] { "0.01", "0,01", "1000", "7,25", "0.8" })
     Check(WheelWeight.TryParse(raw, out double parsed) && WheelWeight.Valid(parsed), "Invalid weight parser");
 foreach (string raw in new[] { "0", "1.001", "-1", "1000.01", "1,23.4", "NaN" })

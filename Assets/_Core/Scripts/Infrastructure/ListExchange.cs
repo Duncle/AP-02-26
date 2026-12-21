@@ -233,26 +233,26 @@ namespace AnimeWheel.Infrastructure
                 return JsonUtility.ToJson(data, true);
 
             var output = new StringBuilder();
-            WriteRow(output, CatalogColumns.Concat(new[] { "manualWin", "manualWinDate", "reddit" }).ToArray());
+            WriteRow(output, CatalogColumns.Concat(new[] { "manualWin", "manualWinDate", "reddit", "special" }).ToArray());
             foreach (CatalogTitle title in data.Titles)
                 WriteRow(output, "title", title.Id, title.Name, "", title.Advisers, title.Status,
                     title.Started, title.Finished, title.Frozen ? "true" : "false", "",
-                    title.ManualWin ? "true" : "false", title.ManualWinDate ?? "", title.Reddit ? "true" : "false");
+                    title.ManualWin ? "true" : "false", title.ManualWinDate ?? "", title.Reddit ? "true" : "false", title.Special.ToString());
             foreach (CatalogGroup group in data.Groups)
             {
-                WriteRow(output, "group", group.Id, group.Name, "", "", "", "", "", "", "", "", "", "");
+                WriteRow(output, "group", group.Id, group.Name, "", "", "", "", "", "", "", "", "", "", "");
                 foreach (string id in group.TitleIds)
                     WriteRow(output, "member", id, "", group.WeightOf(id).ToString(CultureInfo.InvariantCulture),
-                        "", "", "", "", "", group.Id, "", "", "");
+                        "", "", "", "", "", group.Id, "", "", "", "");
             }
             for (int i = 0; i < data.Packs.Count; i++)
             {
                 TextPack pack = data.Packs[i];
                 string id = (i + 1).ToString(CultureInfo.InvariantCulture);
-                WriteRow(output, "pack", id, pack.Name, "", "", "", "", "", "", "", "", "", "");
+                WriteRow(output, "pack", id, pack.Name, "", "", "", "", "", "", "", "", "", "", "");
                 foreach (WheelCandidate entry in pack.Entries)
                     WriteRow(output, "entry", entry.Id, entry.Name, entry.Weight.ToString(CultureInfo.InvariantCulture),
-                        entry.Adviser, "", "", "", "", id, "", "", "");
+                        entry.Adviser, "", "", "", "", id, "", "", entry.Reddit ? "true" : "false", entry.Special.ToString());
             }
             return output.ToString();
         }
@@ -262,7 +262,7 @@ namespace AnimeWheel.Infrastructure
             var catalog = new AnimeData();
             foreach (WheelCandidate entry in entries)
             {
-                var title = new CatalogTitle(entry.Name, entry.Adviser);
+                var title = new CatalogTitle(entry.Name, entry.Adviser) { Special = entry.Special, Reddit = entry.Reddit };
                 catalog.Titles.Add(title);
                 catalog.AddToGroup(title, group.Trim());
                 catalog.FindGroup(group).SetWeight(title.Id, entry.Weight);
@@ -285,7 +285,9 @@ namespace AnimeWheel.Infrastructure
             var rows = ReadCsv(text);
             var catalog = new AnimeData();
             var extendedColumns = CatalogColumns.Concat(new[] { "manualWin", "manualWinDate" });
-            bool redditColumn = rows.Count > 0 && rows[0].Fields.SequenceEqual(
+            bool specialColumn = rows.Count > 0 && rows[0].Fields.SequenceEqual(
+                extendedColumns.Append("reddit").Append("special"), StringComparer.OrdinalIgnoreCase);
+            bool redditColumn = specialColumn || rows.Count > 0 && rows[0].Fields.SequenceEqual(
                 extendedColumns.Append("reddit"), StringComparer.OrdinalIgnoreCase);
             bool extended = redditColumn || rows.Count > 0 && rows[0].Fields.SequenceEqual(
                 extendedColumns, StringComparer.OrdinalIgnoreCase);
@@ -300,6 +302,10 @@ namespace AnimeWheel.Infrastructure
                     throw CsvError(row, $"ожидается {rows[0].Fields.Count} полей.");
                 var values = row.Fields;
                 string id = values[1];
+                SpecialSector special = SpecialSector.None;
+                if (specialColumn && values[0] is "title" or "entry" &&
+                    (!Enum.TryParse(values[13], true, out special) || !Enum.IsDefined(typeof(SpecialSector), special)))
+                    throw CsvError(row, "неизвестный тип сектора.");
                 switch (values[0])
                 {
                     case "title":
@@ -314,7 +320,7 @@ namespace AnimeWheel.Infrastructure
                         catalog.Titles.Add(new CatalogTitle(values[2], values[4], values[5])
                         {
                             Id = id, Started = values[6], Finished = values[7], Frozen = frozen,
-                            Reddit = reddit, ManualWin = marked, ManualWinDate = marked ? values[11] : ""
+                            Special = special, Reddit = reddit, ManualWin = marked, ManualWinDate = marked ? values[11] : ""
                         });
                         break;
                     case "group":
@@ -342,6 +348,9 @@ namespace AnimeWheel.Infrastructure
                             throw CsvError(row, "проверьте пак и вес с точностью до сотых.");
                         var entry = CreateParticipant(values[2], values[4], weight, $"Строка {row.Line}");
                         entry.Id = id;
+                        entry.Special = special;
+                        if (specialColumn && !bool.TryParse(values[12], out entry.Reddit))
+                            throw CsvError(row, "поле reddit должно быть true или false.");
                         target.Entries.Add(entry);
                         break;
                     default:
@@ -372,6 +381,7 @@ namespace AnimeWheel.Infrastructure
             {
                 if (title == null || string.IsNullOrWhiteSpace(title.Id) || !ids.Add(title.Id) ||
                     string.IsNullOrWhiteSpace(title.Name) || title.Advisers == null || !Statuses.Contains(title.Status) ||
+                    !Enum.IsDefined(typeof(SpecialSector), title.Special) ||
                     !ValidDate(title.ManualWinDate ?? "", out _) ||
                     !ValidDate(title.Started, out DateTime start) || !ValidDate(title.Finished, out DateTime end) ||
                     title.Started.Length > 0 && title.Finished.Length > 0 && end < start)
@@ -393,7 +403,8 @@ namespace AnimeWheel.Infrastructure
             {
                 if (pack == null || string.IsNullOrWhiteSpace(pack.Name) || !names.Add(AnimeData.NameKey(pack.Name)) ||
                     pack.Entries == null || pack.Entries.Count is 0 or > 1000 || pack.Entries.Any(entry => entry == null ||
-                        string.IsNullOrWhiteSpace(entry.Id) || string.IsNullOrWhiteSpace(entry.Name) || !WheelWeight.Valid(entry.Weight)) ||
+                        !Enum.IsDefined(typeof(SpecialSector), entry.Special) ||
+                    string.IsNullOrWhiteSpace(entry.Id) || string.IsNullOrWhiteSpace(entry.Name) || !WheelWeight.Valid(entry.Weight)) ||
                     pack.Entries.Select(entry => entry.Id).Distinct().Count() != pack.Entries.Count)
                     throw new FormatException("В копии каталога есть некорректный пак.");
             }

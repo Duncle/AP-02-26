@@ -20,6 +20,8 @@ namespace AnimeWheel.Domain
         public static string Format(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
     }
 
+    internal enum SpecialSector { None, Joker, Reroll }
+
     internal enum WheelMode { Ordinary, Elimination, Tournament }
     internal enum MatchStage { Qualification, Quarterfinal, Semifinal, Final }
 
@@ -30,6 +32,8 @@ namespace AnimeWheel.Domain
         public string Name;
         public string Adviser;
         public bool Reddit;
+        public SpecialSector Special;
+        public int Design;
         public double Weight = 1;
     }
 
@@ -124,7 +128,7 @@ namespace AnimeWheel.Domain
         {
             var snapshot = candidates.Select(item => new WheelCandidate
             {
-                Id = item.Id, Name = item.Name, Adviser = item.Adviser, Reddit = item.Reddit, Weight = item.Weight
+                Id = item.Id, Name = item.Name, Adviser = item.Adviser, Reddit = item.Reddit, Special = item.Special, Weight = item.Weight
             }).ToList();
             if (!Enum.IsDefined(typeof(WheelMode), mode) ||
                 snapshot.Count < (mode == WheelMode.Ordinary ? 1 : 2) || snapshot.Count > 1000)
@@ -147,9 +151,54 @@ namespace AnimeWheel.Domain
                 Candidates = snapshot,
                 LiveWeights = snapshot.Select(item => (int)Math.Round(item.Weight * scale)).ToArray()
             };
+            // A cosmetic shuffle must not consume any random words from the draw.
+            var random = new Random(session.Id.GetHashCode());
+            foreach (var group in snapshot.Where(item => item.Special != SpecialSector.None).GroupBy(item => item.Special))
+            {
+                var designs = Enumerable.Range(0, 6).ToArray();
+                int remaining = 0;
+                foreach (var item in group)
+                {
+                    if (remaining == 0) remaining = designs.Length;
+                    int pick = random.Next(remaining--);
+                    item.Design = designs[pick];
+                    (designs[pick], designs[remaining]) = (designs[remaining], designs[pick]);
+                }
+            }
             if (!deferDraw)
                 session.InitializeDraw();
             return session;
+        }
+
+        // In elimination the pointer marks the loser. Do not mutate the draw until confirmation.
+        public int PendingWinner()
+        {
+            if (Pending == null) return -1;
+            return Mode switch
+            {
+                WheelMode.Ordinary => Pending.Choice,
+                WheelMode.Tournament when NextMatch == Matches.Count - 1 => Pending.Choice,
+                WheelMode.Elimination when Remaining == 2 =>
+                    Enumerable.Range(0, LiveWeights.Length).First(i => LiveWeights[i] > 0 && i != Pending.Choice),
+                _ => -1
+            };
+        }
+
+        public bool WonByReroll => Winner >= 0 && Candidates[Winner].Special == SpecialSector.Reroll;
+
+        public WheelSession Restart()
+        {
+            if (!WonByReroll) throw new InvalidOperationException("Сектор перезапуска не победил.");
+            var next = Create(Candidates, Pack, Mode, GroupSize, MinimumSeconds, MaximumSeconds, Timings, true);
+            next.SourceGroupId = SourceGroupId;
+            next.AnimeSource = AnimeSource;
+            next.Selective = Selective;
+            next.IncludeWatched = IncludeWatched;
+            next.Automatic = Automatic;
+            next.ExternalRequested = ExternalRequested;
+            next.FriendCode = FriendCode;
+            next.ManifestHash = WheelAudit.ManifestHash(next);
+            return next;
         }
 
         // A slot carries all original weights in its subtree, even after its winner
