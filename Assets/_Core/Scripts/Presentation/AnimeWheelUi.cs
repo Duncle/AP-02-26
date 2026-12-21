@@ -433,6 +433,13 @@ namespace AnimeWheel.Presentation
         private VisualElement choicePopup;
         private Button choiceAnchor;
 
+        private static ThemeIcon DropdownArrow(AppThemes theme)
+        {
+            var arrow = new ThemeIcon(theme, "chevron-up") { name = "dropdown-arrow" };
+            arrow.style.rotate = new Rotate(new Angle(180));
+            return arrow;
+        }
+
         private sealed class ChoiceField : Button
         {
             private readonly Label caption = Text("", "grow");
@@ -446,7 +453,7 @@ namespace AnimeWheel.Presentation
                 AddToClassList("panel");
                 AddToClassList("edge");
                 Add(caption);
-                Add(new ThemeIcon(themes, "chevron-up"));
+                Add(DropdownArrow(themes));
                 Changed = change;
                 SetValueWithoutNotify(initial);
             }
@@ -490,6 +497,8 @@ namespace AnimeWheel.Presentation
         {
             choicePopup?.RemoveFromHierarchy();
             choicePopup = null;
+            var arrow = choiceAnchor?.Q<ThemeIcon>("dropdown-arrow");
+            if (arrow != null) arrow.style.rotate = new Rotate(new Angle(180));
             choiceAnchor?.Focus();
             choiceAnchor = null;
         }
@@ -501,6 +510,8 @@ namespace AnimeWheel.Presentation
         {
             CloseChoices();
             choiceAnchor = field;
+            var arrow = field.Q<ThemeIcon>("dropdown-arrow");
+            if (arrow != null) arrow.style.rotate = new Rotate(new Angle(0));
             var shade = choicePopup = Element("choice-layer");
             app.Add(shade);
             shade.RegisterCallback<PointerDownEvent>(evt =>

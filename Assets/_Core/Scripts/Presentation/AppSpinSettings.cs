@@ -235,10 +235,11 @@ namespace AnimeWheel.Presentation
             themes.Apply(dialog);
         }
 
-        private async Task LaunchSession(WheelSession session)
+        private async Task LaunchSession(WheelSession session, bool restart = false)
         {
             if (randomBusy || disposed)
                 return;
+            bool continueAutomatically = restart ? automatic : session.Automatic;
             randomBusy = true;
             using var request = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
             randomRequest = request;
@@ -254,7 +255,7 @@ namespace AnimeWheel.Presentation
                 if (disposed)
                     return;
                 OpenWheel(session);
-                automatic = session.Automatic;
+                automatic = continueAutomatically;
             }
             catch (OperationCanceledException) when (disposed) { }
             catch (Exception exception) when (exception is ArgumentException or FormatException or InvalidOperationException or
@@ -270,6 +271,8 @@ namespace AnimeWheel.Presentation
                 if (!disposed && currentScreen == Screen.Wheel)
                     RenderPage();
             }
+            if (restart && !disposed && CurrentSession == session && currentScreen == Screen.Wheel)
+                StartSpin();
         }
 
         private static string RandomSourceLabel(WheelSession session) =>

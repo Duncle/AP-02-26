@@ -94,7 +94,7 @@ namespace AnimeWheel.Presentation
             bool catalog = FindTextPack(sessionPack) == null;
             bool Frozen(WheelCandidate item) => catalog && frozen.Contains(item.Id);
             bool Won(WheelCandidate item) => catalog && winners.Contains(item.Id);
-            bool Allowed(WheelCandidate item) => !Frozen(item) && (includeWatched || !Won(item));
+            bool Allowed(WheelCandidate item) => !Frozen(item) && (includeWatched || !catalog || !ExcludedByWin(winners, item.Id, item.Special));
             var selected = entries.Where(item => Allowed(item) && subset.Contains(item.Id))
                 .Select(item => item.Id).ToHashSet();
 
@@ -227,7 +227,7 @@ namespace AnimeWheel.Presentation
                         box[0].EnableInClassList("hidden", !active);
                         ((Label)button[1]).text = entry.Name;
                         ((Label)button[2]).text = remove ? "" : Frozen(entry) ? "Заморожен" :
-                            Won(entry) ? "Уже выпадал" : entry.Adviser ?? "";
+                            Won(entry) && entry.Special != SpecialSector.Reroll ? "Уже выпадал" : entry.Adviser ?? "";
                         themes.Apply(button);
                     }
                 };

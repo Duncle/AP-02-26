@@ -130,7 +130,7 @@ namespace AnimeWheel.Presentation
             var group = database.Data.FindGroup(pack);
             // Both types are edited on detached copies. A cancelled import cannot mutate the catalog.
             var entries = ReadPack(pack);
-            var catalog = catalogTitles.GroupBy(item => LibraryKey(item.Name)).ToDictionary(g => g.Key, g => g.First());
+            var catalog = catalogTitles.GroupBy(item => CardKey(item)).ToDictionary(g => g.Key, g => g.First());
             var filtered = new List<WheelCandidate>();
             var available = new List<CatalogTitle>();
             string query = "", catalogQueryText = "";
@@ -234,13 +234,25 @@ namespace AnimeWheel.Presentation
             }
             sources.Add(manual);
             sources.Add(library);
-            manual.Add(Text("По одному названию на строку. Советчика можно указать через « # ».", "muted", "small"));
+            var adviserField = Field();
+            var sector = SectorPicker();
+            manual.Add(AdviserLine(adviserField, entries));
+            manual.Add(FieldLine("Сектор", sector));
+            manual.Add(Text("По одному названию на строку. « # Имя» заменит выбранного советчика для строки.", "muted", "small"));
             manual.Add(input);
             var add = Button("Добавить", () =>
             {
                 try
                 {
-                    Append(ListExchange.ReadPlainTitles(input.value));
+                    var additionsFromText = ListExchange.ReadPlainTitles(input.value);
+                    foreach (var item in additionsFromText)
+                    {
+                        if (string.IsNullOrWhiteSpace(item.Adviser))
+                            item.Adviser = MergeLibraryAdvisers("", adviserField.value);
+                        item.Special = SelectedSector(sector);
+                        item.Reddit = sector.value == SectorTypes[1];
+                    }
+                    Append(additionsFromText);
                     input.value = "";
                 }
                 catch (FormatException exception) { error.text = exception.Message; }
@@ -302,9 +314,9 @@ namespace AnimeWheel.Presentation
                 filtered.Clear();
                 filtered.AddRange(entries.Where(item => LibraryMatches(item.Name, query) ||
                     LibraryMatches(item.Adviser, query)));
-                var keys = entries.Select(item => LibraryKey(item.Name)).ToHashSet();
+                var keys = entries.Select(item => CardKey(item)).ToHashSet();
                 available.Clear();
-                available.AddRange(catalogTitles.Where(item => !keys.Contains(LibraryKey(item.Name)) &&
+                available.AddRange(catalogTitles.Where(item => !keys.Contains(CardKey(item)) &&
                     (LibraryMatches(item.Name, catalogQueryText) || LibraryMatches(item.Advisers, catalogQueryText))));
                 empty.text = entries.Count == 0 ? "Добавьте участников." : "Ничего не найдено.";
                 empty.EnableInClassList("hidden", filtered.Count > 0);
@@ -340,12 +352,12 @@ namespace AnimeWheel.Presentation
             void Append(List<WheelCandidate> incoming)
             {
                 int before = entries.Count;
-                var keys = entries.Select(item => LibraryKey(item.Name)).ToHashSet();
+                var keys = entries.Select(item => CardKey(item)).ToHashSet();
                 foreach (var item in incoming)
                 {
                     if (group != null)
                     {
-                        string key = LibraryKey(item.Name);
+                        string key = CardKey(item);
                         if (!keys.Add(key))
                             continue;
                         if (catalog.TryGetValue(key, out var existing))
@@ -353,6 +365,8 @@ namespace AnimeWheel.Presentation
                             item.Id = existing.Id;
                             item.Name = existing.Name;
                             item.Adviser = existing.Advisers;
+                            item.Special = existing.Special;
+                            item.Reddit = existing.Reddit;
                         }
                     }
                     entries.Add(item);
@@ -389,8 +403,8 @@ namespace AnimeWheel.Presentation
                     else
                     {
                         foreach (var item in entries)
-                            if (!catalog.ContainsKey(LibraryKey(item.Name)))
-                                catalogTitles.Add(new CatalogTitle(item.Name, item.Adviser) { Id = item.Id });
+                            if (!catalog.ContainsKey(CardKey(item)))
+                                catalogTitles.Add(new CatalogTitle(item.Name, item.Adviser) { Id = item.Id, Reddit = item.Reddit, Special = item.Special });
                         group.TitleIds = entries.Select(item => item.Id).ToList();
                         group.Weights = entries.Where(item => item.Weight != 1)
                             .Select(item => new CandidateWeight { Id = item.Id, Value = item.Weight }).ToList();

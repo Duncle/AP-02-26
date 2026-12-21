@@ -81,6 +81,12 @@
 .button:disabled { opacity: 0.43; }
 .button:hover:enabled { opacity: 0.83; }
 .button:focus { border-width: 2px; }
+.wheel-page .page-header .button.wheel-style:focus,
+.button.dropdown:focus, .button.adviser-picker:focus { border-width: 1px; opacity: 0.9; }
+.adviser-control { width: 52%; flex-shrink: 0; align-items: center; }
+.adviser-control > .field { flex-grow: 1; flex-basis: 0; min-width: 0; margin-right: 4px; }
+.adviser-control > .button.adviser-picker { margin: 0; padding: 5px; width: 36px; min-width: 36px; }
+.participant-dot { overflow: hidden; }
 .button.prominent { min-height: 45px; font-size: 17px; -unity-font-style: bold; }
 .button.flat { border-width: 0; }
 .button.bottom { margin-top: auto; }
@@ -195,6 +201,7 @@
 .wheel-column > .wheel-winner { max-width: none; }
 .wheel-result { font-size: 36px; -unity-font-style: bold; -unity-text-align: middle-center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; height: 48px; margin: 0; }
 .wheel-caption { margin: 1px 0 7px; font-size: 17px; }
+.sector-owner { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .wheel-slot { width: 100%; flex-grow: 1; flex-basis: 0; min-height: 0; overflow: hidden; }
 .wheel-graphic { position: absolute; }
 .absolute { position: absolute; left: 0; top: 0; right: 0; bottom: 0; }
