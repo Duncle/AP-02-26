@@ -215,17 +215,30 @@ namespace AnimeWheel.Presentation
 
         private ChoiceField CatalogPacks(Action<string> change)
         {
-            string[] packs = new[] { AllCatalogPacks, NoCatalogPack }
-                .Concat(database.Data.Groups.Select(group => group.Name))
-                .Concat(showSamples ? new[] { "Аниме" } : Array.Empty<string>())
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToArray();
-            if (!packs.Contains(catalogPack))
+            if (catalogPack != AllCatalogPacks && catalogPack != NoCatalogPack &&
+                database.Data.FindGroup(catalogPack) == null && !(showSamples && catalogPack == "Аниме"))
                 catalogPack = AllCatalogPacks;
-            return Dropdown(catalogPack, packs, change);
+            var field = new ChoiceField(themes, catalogPack, change);
+            field.clicked += () =>
+            {
+                string[] packs = new[] { AllCatalogPacks, NoCatalogPack }
+                    .Concat(database.Data.Groups.Select(group => group.Name))
+                    .Concat(showSamples ? new[] { "Аниме" } : Array.Empty<string>())
+                    .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+                OpenChoices(field, packs);
+            };
+            field.RegisterCallback<DetachFromPanelEvent>(_ => { if (choiceAnchor == field) CloseChoices(); });
+            return field;
         }
 
-        private void RefreshCatalogRows(VisualElement target, VisualElement details, CatalogTitle focus = null)
+        private double CatalogWeight(CatalogTitle title)
+        {
+            var group = database.Data.FindGroup(catalogPack);
+            return group?.WeightOf(title.Id) ?? database.Data.GroupsFor(title)
+                .Select(g => g.WeightOf(title.Id)).DefaultIfEmpty(title.Weight).Max();
+        }
+
+        private void RefreshCatalogRows(VisualElement target, VisualElement details, CatalogTitle focus = null, bool keepEditor = false)
         {
             target.Clear();
             var winners = CatalogWinnerIds();
@@ -252,7 +265,7 @@ namespace AnimeWheel.Presentation
                     : titles.OrderBy(title => title.Name, StringComparer.CurrentCultureIgnoreCase);
             }
 
-            CatalogTitle[] matches = titles.ToArray();
+            CatalogTitle[] matches = titles.OrderByDescending(CatalogWeight).ToArray();
             if (matches.Length == 0)
             {
                 VisualElement empty = Card("library-empty");
@@ -264,7 +277,7 @@ namespace AnimeWheel.Presentation
                 if (!hasTitles)
                     empty.Add(Actions(Button("Импорт TXT", () => OpenImport(), "gold", "upload")));
                 target.Add(empty);
-                RefreshCatalogDetails(details, null, RenderPage);
+                if (!keepEditor) RefreshCatalogDetails(details, null, RenderPage);
                 themes.Apply(target);
                 return;
             }
@@ -272,8 +285,9 @@ namespace AnimeWheel.Presentation
             AddTable("Могут участвовать", matches.Where(t => !t.Frozen && !ExcludedByWin(winners, t.Id, t.Special)).ToArray());
             AddTable("Замороженные", matches.Where(t => t.Frozen).ToArray());
             AddTable("Уже выпадали", matches.Where(t => !t.Frozen && ExcludedByWin(winners, t.Id, t.Special)).ToArray());
-            RefreshCatalogDetails(details, matches.Contains(catalogSelection) ? catalogSelection : null,
-                () => RefreshCatalogRows(target, details));
+            if (!keepEditor)
+                RefreshCatalogDetails(details, matches.Contains(catalogSelection) ? catalogSelection : null,
+                    () => RefreshCatalogRows(target, details), () => RefreshCatalogRows(target, details, keepEditor: true));
             themes.Apply(target);
 
             void AddTable(string label, CatalogTitle[] group)
@@ -293,6 +307,9 @@ namespace AnimeWheel.Presentation
                     }, "flat");
                     sort.AddToClassList("catalog-name-sort");
                     head.Add(sort);
+                    var weightHeader = Text("Вес ↓", "catalog-weight");
+                    weightHeader.tooltip = "В общем списке показан наибольший вес среди групп.";
+                    head.Add(weightHeader);
                     foreach (string column in new[] { "Советчик", "Выпадал", "Допуск" })
                         head.Add(Text(column));
                     table.Add(head);
@@ -330,7 +347,7 @@ namespace AnimeWheel.Presentation
                         VisualElement labels = Element("catalog-cell-name");
                         labels.Add(Text(title.Name, "strong"));
                         string advisers = string.IsNullOrEmpty(title.Advisers) ? string.Empty : title.Advisers + " · ";
-                        labels.Add(Text(advisers + "Выпадал · " + wonText, "small", "muted"));
+                        labels.Add(Text($"Вес {WheelWeight.Format(CatalogWeight(title))} · " + advisers + "Выпадал · " + wonText, "small", "muted"));
                         row.Add(labels);
                         if (title.Frozen)
                             row.Add(CatalogFrostIcon());
@@ -339,6 +356,7 @@ namespace AnimeWheel.Presentation
                     else
                     {
                         row.Add(Text(title.Name, "strong", "catalog-cell-name"));
+                        row.Add(Text(WheelWeight.Format(CatalogWeight(title)), "catalog-weight", "gold-text"));
                         row.Add(Text(string.IsNullOrEmpty(title.Advisers) ? "—" : title.Advisers));
                         VisualElement status = Element("catalog-table-cell");
                         status.Add(LibraryChip(wonText, won ? "gold-text" : null));
@@ -362,7 +380,7 @@ namespace AnimeWheel.Presentation
             return icon;
         }
 
-        private void RefreshCatalogDetails(VisualElement target, CatalogTitle selection, Action refresh)
+        private void RefreshCatalogDetails(VisualElement target, CatalogTitle selection, Action refresh, Action updateRows = null)
         {
             target.Clear();
             target.EnableInClassList("hidden", compact && (selection == null || !catalogDetailsVisible));
@@ -381,7 +399,7 @@ namespace AnimeWheel.Presentation
                 close.tooltip = "Свернуть карточку";
                 detail.Add(close);
             }
-            BuildCatalogEditor(detail, selection, refresh);
+            BuildCatalogEditor(detail, selection, refresh, updateRows);
             target.Add(detail);
             themes.Apply(target);
         }
@@ -440,39 +458,94 @@ namespace AnimeWheel.Presentation
             picker.value == SectorTypes[2] ? SpecialSector.Joker :
             picker.value == SectorTypes[3] ? SpecialSector.Reroll : SpecialSector.None;
 
-        private VisualElement AdviserLine(TextField field, IEnumerable<WheelCandidate> draftEntries = null)
+        private static List<string> Names(string value) => (value ?? "").Split(',')
+            .Select(s => s.Trim()).Where(s => s.Length > 0).ToList();
+
+        private IEnumerable<string> AdviserOptions(IEnumerable<WheelCandidate> draft = null) =>
+            database.Data.AdviserNames.Concat(VisibleCatalog().SelectMany(t => Names(t.Advisers)))
+                .Concat(database.Data.Packs.SelectMany(pack => pack.Entries)
+                    .Concat(draft ?? Enumerable.Empty<WheelCandidate>()).SelectMany(item => Names(item.Adviser)));
+
+        private VisualElement AssignmentPicker(string label, List<string> selected, Action changed = null,
+            bool groups = false, bool single = false, IEnumerable<WheelCandidate> draft = null)
         {
-            var control = Row("adviser-control");
-            field.textEdition.placeholder = "Имя";
-            field.tooltip = "Введите новое имя или выберите из списка. Несколько имён можно разделить запятой.";
-            control.Add(field);
-            var menu = Button("", null, "", null, "Выбрать советчика");
-            menu.AddToClassList("adviser-picker");
-            menu.Add(DropdownArrow(themes));
-            menu.clicked += () =>
+            var control = Element();
+            var field = new ChoiceField(themes, "", null);
+            field.RegisterCallback<DetachFromPanelEvent>(_ => { if (choiceAnchor == field) CloseChoices(); });
+            control.Add(FieldLine(label, field));
+            var create = Element("hidden");
+            control.Add(create);
+            var input = Field();
+            input.textEdition.placeholder = groups ? "Название группы" : "Имя советчика";
+            create.Add(input);
+            var error = Text("", "small", "error-text");
+            create.Add(error);
+            string action = groups ? "+ Создать группу" : "+ Создать советчика";
+            IEnumerable<string> Options() => (groups ? database.Data.Groups.Select(g => g.Name) : AdviserOptions(draft))
+                .Concat(selected).GroupBy(LibraryKey).Select(g => g.First())
+                .OrderBy(value => value, StringComparer.CurrentCultureIgnoreCase);
+            bool Contains(string value) => selected.Any(s => LibraryKey(s) == LibraryKey(value));
+            void Display()
             {
-                var names = VisibleCatalog().Select(t => t.Advisers)
-                    .Concat(database.Data.Packs.SelectMany(pack => pack.Entries).Select(item => item.Adviser))
-                    .Concat((draftEntries ?? Enumerable.Empty<WheelCandidate>()).Select(item => item.Adviser))
-                    .SelectMany(value => (value ?? "").Split(',')).Select(value => value.Trim())
-                    .Where(value => value.Length > 0).GroupBy(LibraryKey).Select(g => g.First())
-                    .OrderBy(value => value, StringComparer.CurrentCultureIgnoreCase).ToArray();
-                if (names.Length == 0) { field.Focus(); return; }
-                OpenChoices(menu, names, null, selected =>
-                    field.value = MergeLibraryAdvisers(field.value, selected));
-            };
-            menu.RegisterCallback<DetachFromPanelEvent>(_ => { if (choiceAnchor == menu) CloseChoices(); });
-            control.Add(menu);
-            return FieldLine("Советчики", control);
+                field.SetValueWithoutNotify(selected.Count == 0 ? "Выбрать" : string.Join(", ", selected));
+                field.tooltip = field.value;
+                create.AddToClassList("hidden");
+                error.text = input.value = "";
+            }
+            void Select(string value)
+            {
+                if (single) selected.Clear();
+                if (Contains(value))
+                    selected.RemoveAll(s => LibraryKey(s) == LibraryKey(value));
+                else
+                    selected.Add(value);
+                Display();
+                changed?.Invoke();
+            }
+            field.clicked += () => OpenChoices(field, Options().Prepend(action).ToArray(), null, option =>
+            {
+                if (option == action)
+                {
+                    create.RemoveFromClassList("hidden");
+                    input.schedule.Execute(input.Focus);
+                }
+                else Select(option);
+            }, selected: Contains);
+            create.Add(Actions(Button("Создать", () =>
+            {
+                string value = input.value.Trim();
+                if (value.Length == 0 || value.Contains(",") || LibraryKey(value) == LibraryKey(action) ||
+                    Options().Any(s => LibraryKey(s) == LibraryKey(value)) || groups && !GroupNameAvailable(value, null))
+                {
+                    error.text = "Введите уникальное имя без запятой.";
+                    return;
+                }
+                if (ChangeData(() =>
+                {
+                    if (groups) database.Data.AddGroup(value);
+                    else database.Data.AdviserNames.Add(value);
+                }))
+                    Select(value);
+            }, "primary"), Button("Отмена", Display, "flat")));
+            Display();
+            return control;
         }
 
-        private void BuildCatalogEditor(VisualElement detail, CatalogTitle title, Action finish)
+        private void BuildCatalogEditor(VisualElement detail, CatalogTitle title, Action finish, Action updateRows = null)
         {
             TextField name = Field(title?.Name ?? string.Empty);
-            TextField advisers = Field(title?.Advisers ?? string.Empty);
-            TextField pack = Field(title == null ? DefaultGroupName : string.Join(", ", TitleGroupNames(title)));
+            var advisers = Names(title?.Advisers);
+            var groups = title != null ? TitleGroupNames(title).ToList()
+                : Names(database.Data.FindGroup(catalogPack)?.Name);
+            var weightRows = Element();
+            var fields = new Dictionary<string, TextField>();
+            IVisualElementScheduledItem pending = null;
+            var sector = SectorPicker(title?.Special ?? SpecialSector.None, title?.Reddit == true);
+            var marked = SettingSwitch("Выпадал вне колеса", title?.ManualWin == true);
+            string winDate = title?.ManualWinDate ?? "";
+            Label error = Text(string.Empty, "notice", "error-text", "error-edge", "hidden");
+            Action autoSave = title == null ? null : Save;
 
-            pack.tooltip = "Введите названия групп через запятую.";
             if (title == null)
                 detail.Add(FieldLine("Название", name));
             else
@@ -486,8 +559,33 @@ namespace AnimeWheel.Presentation
                 detail.Add(top);
             }
 
-            detail.Add(AdviserLine(advisers));
-            detail.Add(FieldLine("Группы", pack));
+            detail.Add(AssignmentPicker("Советчики", advisers, () => autoSave?.Invoke()));
+            detail.Add(AssignmentPicker("Группы", groups, () =>
+            {
+                BuildWeights();
+                autoSave?.Invoke();
+            }, groups: true));
+            detail.Add(weightRows);
+            BuildWeights();
+
+            void BuildWeights()
+            {
+                var old = fields.ToDictionary(pair => pair.Key, pair => pair.Value.value);
+                fields.Clear();
+                weightRows.Clear();
+                foreach (string group in groups.DefaultIfEmpty(""))
+                {
+                    double current = title != null && TitleInGroup(title, group)
+                        ? database.Data.FindGroup(group)?.WeightOf(title.Id) ?? title.Weight : title?.Weight ?? 1;
+                    string value = old.TryGetValue(group, out string prior) ? prior :
+                        old.Count == 1 ? old.Values.First() : WheelWeight.Format(current);
+                    var field = fields[group] = Field(value);
+                    field.tooltip = WheelWeight.Hint;
+                    weightRows.Add(FieldLine(groups.Count > 1 ? $"Вес · {group}" : "Вес", field));
+                    Watch(field);
+                }
+                themes.Apply(weightRows);
+            }
             var previousWin = title == null ? null : database.Data.Sessions.LastOrDefault(session =>
                 session.Winner >= 0 && session.Candidates[session.Winner].Id == title.Id);
             if (previousWin != null)
@@ -497,7 +595,6 @@ namespace AnimeWheel.Presentation
                 string label = exact ? "Победа" : "Победная сессия от";
                 detail.Add(Text($"{label} {when.ToLocalTime():dd.MM.yyyy}", "gold-text"));
             }
-            var sector = SectorPicker(title?.Special ?? SpecialSector.None, title?.Reddit == true);
             detail.Add(FieldLine("Сектор", sector));
             var hint = Text("", "small", "muted");
             detail.Add(hint);
@@ -509,15 +606,12 @@ namespace AnimeWheel.Presentation
             }
             sector.Changed += DescribeSector;
             DescribeSector(sector.value);
-            var marked = SettingSwitch("Выпадал вне колеса", title?.ManualWin == true);
-            string winDate = title?.ManualWinDate ?? "";
-            var dateLine = FieldLine("Дата выпадения", DateButton(winDate, value => winDate = value));
+            var dateLine = FieldLine("Дата выпадения", DateButton(winDate, value => { winDate = value; autoSave?.Invoke(); }));
             dateLine.EnableInClassList("hidden", !marked.value);
             marked.RegisterValueChangedCallback(evt => dateLine.EnableInClassList("hidden", !evt.newValue));
             detail.Add(marked);
             detail.Add(dateLine);
 
-            Label error = Text(string.Empty, "notice", "error-text", "error-edge", "hidden");
             detail.Add(error);
             if (title != null)
             {
@@ -542,14 +636,49 @@ namespace AnimeWheel.Presentation
                 }, "primary"));
             }
 
-            detail.Add(Button("Сохранить", () =>
+            if (title == null)
+                detail.Add(Button("Добавить", Save, "primary", "add"));
+            else
             {
+                Watch(name);
+                sector.Changed += _ => Save();
+                marked.RegisterValueChangedCallback(_ => Save());
+            }
+
+            // Debounce typing, but flush before focus moves to another card.
+            void Watch(TextField field)
+            {
+                if (title == null) return;
+                field.RegisterValueChangedCallback(_ =>
+                {
+                    pending?.Pause();
+                    pending = detail.schedule.Execute(Save).StartingIn(300);
+                });
+                field.RegisterCallback<FocusOutEvent>(_ =>
+                {
+                    if (pending != null) Save();
+                });
+            }
+
+            void Save()
+            {
+                pending?.Pause();
+                pending = null;
                 string titleName = name.value.Trim();
-                string[] groups = pack.value.Split(',').Select(item => item.Trim()).Where(item => item.Length > 0).ToArray();
+                string adviserNames = string.Join(", ", advisers);
+                var values = new Dictionary<string, double>();
+                foreach (var pair in fields)
+                {
+                    bool valid = WheelWeight.TryParse(pair.Value.value, out double weight);
+                    pair.Value.EnableInClassList("error-edge", !valid);
+                    if (valid) values[pair.Key] = weight;
+                }
                 string message = null;
-                if (titleName.Length == 0)
+                if (values.Count != fields.Count)
+                    message = WheelWeight.Hint;
+                else if (titleName.Length == 0)
                     message = "Введите название тайтла.";
-                else if (VisibleCatalog().Any(other => other != title && CardKey(other) == CardKey(titleName, SelectedSector(sector), MergeLibraryAdvisers("", advisers.value))))
+                else if (VisibleCatalog().Any(other => other != title && CardKey(other) == CardKey(titleName, SelectedSector(sector), adviserNames)))
                     message = "Тайтл с таким названием уже в базе.";
                 else if (groups.Any(group => !GroupNameAvailable(group, database.Data.FindGroup(group))))
                     message = "Название группы совпадает с паком или системным пунктом.";
@@ -568,21 +697,32 @@ namespace AnimeWheel.Presentation
                 entry.Special = SelectedSector(sector);
                     entry.ManualWin = marked.value;
                     entry.ManualWinDate = marked.value ? winDate : "";
-                    entry.Advisers = MergeLibraryAdvisers(string.Empty, advisers.value);
+                    entry.Advisers = adviserNames;
                     StoreTitle(entry);
                     SetTitleGroups(entry, groups);
+                    if (groups.Count == 0) entry.Weight = values[""];
+                    foreach (string group in groups)
+                        database.Data.SetGroupWeight(database.Data.FindGroup(group), entry, values[group]);
                 }))
                     return;
-                if (title == null)
+                error.AddToClassList("hidden");
+                if (title != null)
                 {
-                    catalogPack = AllCatalogPacks;
-                    catalogFilter = CatalogFilters[0];
-                    catalogQuery = string.Empty;
+                    if (groups.Contains(sessionPack))
+                    {
+                        weights.Remove(entry.Id);
+                        if (values[sessionPack] != 1) useWeights = true;
+                    }
+                    updateRows?.Invoke();
+                    return;
                 }
+                catalogPack = AllCatalogPacks;
+                catalogFilter = CatalogFilters[0];
+                catalogQuery = string.Empty;
                 catalogSelection = entry;
                 catalogDetailsVisible = true;
                 finish();
-            }, "gold"));
+            }
         }
 
         private Button DateButton(string value, Action<string> change)
@@ -733,9 +873,9 @@ namespace AnimeWheel.Presentation
         {
             bool toCatalog = accept == null;
             VisualElement dialog = Dialog(toCatalog ? "Импорт в каталог" : "Импорт списка");
-            TextField groupName = toCatalog ? Field(DefaultGroupName) : null;
+            var groupName = new List<string> { DefaultGroupName };
             if (toCatalog)
-                dialog.Add(FieldLine("Группа", groupName));
+                dialog.Add(AssignmentPicker("Группа", groupName, groups: true, single: true));
             dialog.parent.AddToClassList("library-import-dialog");
             dialog.Add(Text("Источник списка", "card-title"));
             VisualElement sources = Row("table", "edge", "library-import-sources");
@@ -759,7 +899,7 @@ namespace AnimeWheel.Presentation
                     return;
                 }
 
-                string group = groupName.value.Trim();
+                string group = groupName[0];
                 if (!GroupNameAvailable(group, database.Data.FindGroup(group)))
                 {
                     summary.text = "Введите свободное имя или имя существующей группы без запятых.";

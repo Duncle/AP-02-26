@@ -82,10 +82,8 @@
 .button:hover:enabled { opacity: 0.83; }
 .button:focus { border-width: 2px; }
 .wheel-page .page-header .button.wheel-style:focus,
-.button.dropdown:focus, .button.adviser-picker:focus { border-width: 1px; opacity: 0.9; }
-.adviser-control { width: 52%; flex-shrink: 0; align-items: center; }
-.adviser-control > .field { flex-grow: 1; flex-basis: 0; min-width: 0; margin-right: 4px; }
-.adviser-control > .button.adviser-picker { margin: 0; padding: 5px; width: 36px; min-width: 36px; }
+.button.dropdown:focus { border-width: 1px; opacity: 0.9; }
+.catalog-table .table-row > .catalog-weight { flex-grow: 0; flex-basis: 62px; }
 .participant-dot { overflow: hidden; }
 .button.prominent { min-height: 45px; font-size: 17px; -unity-font-style: bold; }
 .button.flat { border-width: 0; }

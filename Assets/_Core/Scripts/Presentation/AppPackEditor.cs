@@ -154,7 +154,7 @@ namespace AnimeWheel.Presentation
             var notice = Text("", "small", "muted");
             var input = Field("", true);
             input.AddToClassList("pack-input");
-            input.textEdition.placeholder = "Название # Советчик";
+            input.textEdition.placeholder = "Название";
             var list = new ListView { fixedItemHeight = 52, selectionType = SelectionType.None, itemsSource = filtered };
             var additions = new ListView { fixedItemHeight = 42, selectionType = SelectionType.None, itemsSource = available };
             foreach (var view in new[] { list, additions })
@@ -190,6 +190,11 @@ namespace AnimeWheel.Presentation
                         return;
                     entry.Weight = WheelWeight.TryParse(evt.newValue, out double n) ? n : 0;
                     ValidateWeight(weight, entry);
+                });
+                weight.RegisterCallback<FocusOutEvent>(_ =>
+                {
+                    if (row.userData is WheelCandidate item && WheelWeight.Valid(item.Weight))
+                        list.schedule.Execute(RankMembers);
                 });
                 row.Add(weight);
                 var remove = Button("", () =>
@@ -234,11 +239,11 @@ namespace AnimeWheel.Presentation
             }
             sources.Add(manual);
             sources.Add(library);
-            var adviserField = Field();
+            var advisers = new List<string>();
             var sector = SectorPicker();
-            manual.Add(AdviserLine(adviserField, entries));
+            manual.Add(AssignmentPicker("Советчики", advisers, draft: entries));
             manual.Add(FieldLine("Сектор", sector));
-            manual.Add(Text("По одному названию на строку. « # Имя» заменит выбранного советчика для строки.", "muted", "small"));
+            manual.Add(Text("По одному названию на строку. Советчики применятся ко всем добавленным позициям.", "muted", "small"));
             manual.Add(input);
             var add = Button("Добавить", () =>
             {
@@ -247,8 +252,9 @@ namespace AnimeWheel.Presentation
                     var additionsFromText = ListExchange.ReadPlainTitles(input.value);
                     foreach (var item in additionsFromText)
                     {
-                        if (string.IsNullOrWhiteSpace(item.Adviser))
-                            item.Adviser = MergeLibraryAdvisers("", adviserField.value);
+                        if (!string.IsNullOrWhiteSpace(item.Adviser))
+                            throw new FormatException("Выберите советчика в списке над полем названий.");
+                        item.Adviser = string.Join(", ", advisers);
                         item.Special = SelectedSector(sector);
                         item.Reddit = sector.value == SectorTypes[1];
                     }
@@ -307,23 +313,29 @@ namespace AnimeWheel.Presentation
                 themes.Apply(field);
             }
 
+            void RankMembers()
+            {
+                filtered.Clear();
+                filtered.AddRange(entries.Where(item => LibraryMatches(item.Name, query) ||
+                    LibraryMatches(item.Adviser, query)).OrderByDescending(item => item.Weight));
+                list.RefreshItems();
+            }
+
             void Refresh()
             {
                 notice.text = error.text = "";
                 total.text = $"Состав · {entries.Count}";
-                filtered.Clear();
-                filtered.AddRange(entries.Where(item => LibraryMatches(item.Name, query) ||
-                    LibraryMatches(item.Adviser, query)));
+                RankMembers();
                 var keys = entries.Select(item => CardKey(item)).ToHashSet();
                 available.Clear();
                 available.AddRange(catalogTitles.Where(item => !keys.Contains(CardKey(item)) &&
-                    (LibraryMatches(item.Name, catalogQueryText) || LibraryMatches(item.Advisers, catalogQueryText))));
+                    (LibraryMatches(item.Name, catalogQueryText) || LibraryMatches(item.Advisers, catalogQueryText))).OrderByDescending(CatalogWeight));
                 empty.text = entries.Count == 0 ? "Добавьте участников." : "Ничего не найдено.";
                 empty.EnableInClassList("hidden", filtered.Count > 0);
                 none.EnableInClassList("hidden", available.Count > 0);
                 list.EnableInClassList("hidden", filtered.Count == 0);
                 additions.EnableInClassList("hidden", available.Count == 0);
-                list.RefreshItems();
+
                 additions.RefreshItems();
             }
 
@@ -404,10 +416,12 @@ namespace AnimeWheel.Presentation
                     {
                         foreach (var item in entries)
                             if (!catalog.ContainsKey(CardKey(item)))
-                                catalogTitles.Add(new CatalogTitle(item.Name, item.Adviser) { Id = item.Id, Reddit = item.Reddit, Special = item.Special });
+                                catalogTitles.Add(new CatalogTitle(item.Name, item.Adviser) { Id = item.Id, Weight = item.Weight, Reddit = item.Reddit, Special = item.Special });
                         group.TitleIds = entries.Select(item => item.Id).ToList();
-                        group.Weights = entries.Where(item => item.Weight != 1)
-                            .Select(item => new CandidateWeight { Id = item.Id, Value = item.Weight }).ToList();
+                        group.Weights = new List<CandidateWeight>();
+                        var byId = catalogTitles.ToDictionary(item => item.Id);
+                        foreach (var item in entries)
+                            database.Data.SetGroupWeight(group, byId[item.Id], item.Weight);
                     }
                 }))
                     return;

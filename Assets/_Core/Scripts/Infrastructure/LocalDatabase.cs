@@ -14,6 +14,7 @@ namespace AnimeWheel.Infrastructure
         public string Id = Guid.NewGuid().ToString("N");
         public string Name;
         public string Advisers;
+        public double Weight = 1;
         public string Status;
         public bool Reddit;
         public SpecialSector Special;
@@ -74,6 +75,7 @@ namespace AnimeWheel.Infrastructure
         public List<TextPack> Packs = new();
         public List<WheelSession> Sessions = new();
         public List<CatalogGroup> Groups = new();
+        public List<string> AdviserNames = new();
         public List<SessionPreset> Presets = new();
 
         public CatalogGroup FindGroup(string name) => Groups.Find(group =>
@@ -92,8 +94,26 @@ namespace AnimeWheel.Infrastructure
         public void AddToGroup(CatalogTitle title, string name)
         {
             CatalogGroup group = FindGroup(name) ?? AddGroup(name);
-            if (!group.TitleIds.Contains(title.Id))
-                group.TitleIds.Add(title.Id);
+            if (group.TitleIds.Contains(title.Id))
+                return;
+            group.TitleIds.Add(title.Id);
+            group.SetWeight(title.Id, title.Weight);
+        }
+
+        // A shared card can have different weights in different packs.
+        public void SetGroupWeight(CatalogGroup group, CatalogTitle title, double value)
+        {
+            group.SetWeight(title.Id, value);
+            if (!Groups.Any(other => other != group && other.TitleIds.Contains(title.Id)))
+                title.Weight = value;
+        }
+
+        public void RememberAdvisers(IEnumerable<string> names)
+        {
+            var known = AdviserNames.Select(NameKey).ToHashSet();
+            foreach (var name in names.SelectMany(s => (s ?? "").Split(',')).Select(s => s.Trim()))
+                if (name.Length > 0 && known.Add(NameKey(name)))
+                    AdviserNames.Add(name);
         }
 
         public static string NameKey(string value) => string.Join(" ",
@@ -102,6 +122,12 @@ namespace AnimeWheel.Infrastructure
         public void Upgrade()
         {
             Presets ??= new List<SessionPreset>();
+            AdviserNames ??= new List<string>();
+            RememberAdvisers(Titles.Select(t => t?.Advisers));
+            // Older Unity JSON can deserialize an absent numeric field as zero.
+            foreach (var title in Titles)
+                if (title != null && title.Weight == 0)
+                    title.Weight = 1;
             if (Version == CurrentVersion && Groups != null)
                 return;
             if (Version != 1)
@@ -155,6 +181,7 @@ namespace AnimeWheel.Infrastructure
             if (LoadError != null)
                 throw new IOException(LoadError);
 
+            Data.RememberAdvisers(Data.Titles.Select(t => t.Advisers));
             string json = JsonUtility.ToJson(Data);
             string temporary = path + ".tmp";
             try
