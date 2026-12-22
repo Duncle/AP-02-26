@@ -402,35 +402,61 @@ namespace AnimeWheel.Presentation
         private void BuildWeightRows(VisualElement target, List<WheelCandidate> entries)
         {
             target.Clear();
-            var list = new ListView
+            var ranked = entries.OrderByDescending(item => item.Weight).ToList();
+            var list = new ListView { fixedItemHeight = 43, selectionType = SelectionType.None, itemsSource = ranked };
+            list.makeItem = () =>
             {
-                fixedItemHeight = 43, selectionType = SelectionType.None, itemsSource = entries,
-                makeItem = () =>
+                var field = Field();
+                field.tooltip = WheelWeight.Hint;
+                field.RegisterValueChangedCallback(evt =>
                 {
-                    var field = Field();
-                    field.tooltip = WheelWeight.Hint;
-                    field.isDelayed = true;
-                    field.RegisterValueChangedCallback(evt =>
-                    {
-                        if (field.userData is string id)
-                            weights[id] = WheelWeight.TryParse(evt.newValue, out double weight) ? weight : 0;
-                    });
-                    var row = FieldLine("", field);
-                    themes.Apply(row);
-                    return row;
-                },
-                bindItem = (row, index) =>
+                    if (field.userData is not WheelCandidate item) return;
+                    bool valid = WheelWeight.TryParse(evt.newValue, out double value);
+                    field.EnableInClassList("error-edge", !valid);
+                    item.Weight = weights[item.Id] = valid ? value : 0;
+                    if (valid) PersistWeight(item);
+                });
+                field.RegisterCallback<FocusOutEvent>(_ => list.schedule.Execute(() =>
                 {
-                    WheelCandidate candidate = entries[index];
-                    ((Label)row[0]).text = candidate.Name;
-                    var field = (TextField)row[1];
-                    field.userData = candidate.Id;
-                    field.SetValueWithoutNotify(WheelWeight.Format(candidate.Weight));
-                }
+                    var next = entries.OrderByDescending(item => item.Weight).ToList();
+                    if (ranked.SequenceEqual(next)) return;
+                    ranked.Clear();
+                    ranked.AddRange(next);
+                    list.RefreshItems();
+                }));
+                var row = FieldLine("", field);
+                themes.Apply(row);
+                return row;
+            };
+            list.bindItem = (row, index) =>
+            {
+                WheelCandidate candidate = ranked[index];
+                ((Label)row[0]).text = candidate.Name;
+                var field = (TextField)row[1];
+                field.userData = candidate;
+                field.SetValueWithoutNotify(WheelWeight.Format(candidate.Weight));
+                field.EnableInClassList("error-edge", !WheelWeight.Valid(candidate.Weight));
             };
             list.style.height = Mathf.Clamp(entries.Count * 43, 43, 280);
             target.Add(list);
             themes.Apply(target);
+        }
+
+        private void PersistWeight(WheelCandidate item)
+        {
+            if (sessionPack == OwnPack) return;
+            var group = database.Data.FindGroup(sessionPack);
+            var title = catalogTitles.Find(t => t.Id == item.Id);
+            if (group != null && title != null && group.TitleIds.Contains(item.Id))
+            {
+                if (group.WeightOf(item.Id) != item.Weight &&
+                    !ChangeData(() => database.Data.SetGroupWeight(group, title, item.Weight)))
+                    weights.Remove(item.Id);
+                return;
+            }
+            var entry = FindTextPack(sessionPack)?.Entries.Find(t => t.Id == item.Id);
+            if (entry != null && entry.Weight != item.Weight && !ChangeData(() => entry.Weight = item.Weight))
+                weights.Remove(item.Id);
         }
 
         private bool ReadDuration(out int min, out int max)
@@ -483,7 +509,7 @@ namespace AnimeWheel.Presentation
         }
 
         private static WheelCandidate Candidate(CatalogTitle title) =>
-            new() { Id = title.Id, Name = title.Name, Adviser = title.Advisers, Reddit = title.Reddit, Special = title.Special };
+            new() { Id = title.Id, Name = title.Name, Adviser = title.Advisers, Weight = title.Weight, Reddit = title.Reddit, Special = title.Special };
 
         private List<WheelCandidate> EligibleEntries(out int all, out int frozen, out int watched)
         {
@@ -510,7 +536,18 @@ namespace AnimeWheel.Presentation
             return entries;
         }
 
-        private void SaveDraftPack() => SavePack(DraftCandidates());
+        private void SaveDraftPack()
+        {
+            var entries = DraftCandidates();
+            if (sessionPack == OwnPack)
+                foreach (var item in entries)
+                    if (weights.TryGetValue(item.Id, out double value))
+                        item.Weight = value;
+            if (entries.Any(item => !WheelWeight.Valid(item.Weight)))
+                Notify("Проверьте веса", WheelWeight.Hint);
+            else
+                SavePack(entries);
+        }
 
         private void StorePack(string name, List<WheelCandidate> entries)
         {
@@ -529,7 +566,7 @@ namespace AnimeWheel.Presentation
                 title.Special = item.Special;
                 StoreTitle(title);
                 group.TitleIds.Add(title.Id);
-                group.SetWeight(title.Id, item.Weight);
+                database.Data.SetGroupWeight(group, title, item.Weight);
             }
         }
 
@@ -910,7 +947,7 @@ namespace AnimeWheel.Presentation
                     {
                         progressRows.Clear();
                         IEnumerable<int> indices = Enumerable.Range(0, session.Candidates.Count)
-                            .Where(index => session.LiveWeights[index] > 0);
+                            .Where(index => session.LiveWeights[index] > 0).OrderByDescending(index => session.LiveWeights[index]);
                         if (showEliminated)
                             indices = indices.Concat(session.Journal.Where(step => !step.Discarded).Select(step => step.Choice));
                         foreach (int index in indices)
@@ -996,7 +1033,7 @@ namespace AnimeWheel.Presentation
             void UpdateParticipants()
             {
                 visible = options.Where(item =>
-                    LibraryMatches(ListExchange.TitleLine(session.Candidates[item.Index]), wheelSearch)).ToList();
+                    LibraryMatches(ListExchange.TitleLine(session.Candidates[item.Index]), wheelSearch)).OrderByDescending(item => item.Weight).ToList();
                 list.itemsSource = visible;
                 list.Rebuild();
             }

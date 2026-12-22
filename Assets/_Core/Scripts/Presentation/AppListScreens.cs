@@ -86,7 +86,7 @@ namespace AnimeWheel.Presentation
             var selected = new List<string>(group?.TitleIds ?? Enumerable.Empty<string>());
             Label count = Text($"Выбрано тайтлов: {selected.Count}", "muted");
             Label error = Text("", "error-text");
-            List<CatalogTitle> visible = catalogTitles.ToList();
+            List<CatalogTitle> visible = catalogTitles.OrderByDescending(CatalogWeight).ToList();
             var list = new ListView
             {
                 fixedItemHeight = 32,
@@ -124,7 +124,7 @@ namespace AnimeWheel.Presentation
             list.style.height = Mathf.Clamp(visible.Count * 32, 32, 300);
             dialog.Add(Search("Поиск по тайтлам", "", query =>
             {
-                visible = catalogTitles.Where(title => LibraryMatches(title.Name, query)).ToList();
+                visible = catalogTitles.Where(title => LibraryMatches(title.Name, query)).OrderByDescending(CatalogWeight).ToList();
                 list.itemsSource = visible;
                 list.Rebuild();
             }));
@@ -144,7 +144,10 @@ namespace AnimeWheel.Presentation
                 {
                     CatalogGroup entry = group ?? database.Data.AddGroup(value);
                     entry.Name = value;
+                    var additions = selected.Except(entry.TitleIds).ToHashSet();
                     entry.SetMembers(selected);
+                    foreach (var title in catalogTitles.Where(t => additions.Contains(t.Id)))
+                        entry.SetWeight(title.Id, title.Weight);
                         if (previous != null)
                             RenamePresetSource(previous, value);
                 }))
@@ -210,6 +213,7 @@ namespace AnimeWheel.Presentation
             var snapshot = new AnimeData();
             if (group == null)
             {
+                snapshot.AdviserNames = database.Data.AdviserNames;
                 snapshot.Titles = catalogTitles;
                 snapshot.Packs = database.Data.Packs;
                 snapshot.Groups = database.Data.Groups;
@@ -225,17 +229,18 @@ namespace AnimeWheel.Presentation
                 Button("Экспорт JSON", () => ExportList(ListExchange.WriteCatalog(snapshot, false), false), "gold", "download"),
                 Button("Экспорт CSV", () => ExportList(ListExchange.WriteCatalog(snapshot, true), true), "gold", "download"),
                 Button("Резервная копия", OpenBackup, "")));
-            TextField destination = Field(DefaultGroupName);
-            dialog.Add(FieldLine("Группа для списка", destination));
-            AddListImport(dialog, (text, csv) => ListExchange.ReadCatalog(text, csv, destination.value),
+            var destination = new List<string> { DefaultGroupName };
+            Action refresh = null;
+            dialog.Add(AssignmentPicker("Группа для списка", destination, () => refresh?.Invoke(), groups: true, single: true));
+            AddListImport(dialog, (text, csv) => ListExchange.ReadCatalog(text, csv, destination[0]),
                 SummarizeCatalog, incoming =>
             {
                 if (!ChangeData(() => MergeCatalog(incoming)))
                     return;
                 CloseOverlay();
                 RenderPage();
-            }, readText: text => ListExchange.CatalogFromTitles(ListExchange.ReadPlainTitles(text), destination.value),
-                destination: destination);
+            }, readText: text => ListExchange.CatalogFromTitles(ListExchange.ReadPlainTitles(text), destination[0]),
+                onReady: callback => refresh = callback);
         }
 
         private string SummarizeCatalog(AnimeData incoming)
@@ -263,6 +268,7 @@ namespace AnimeWheel.Presentation
 
         private void MergeCatalog(AnimeData incoming)
         {
+            database.Data.RememberAdvisers(incoming.AdviserNames);
             var ids = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (CatalogTitle title in incoming.Titles)
             {
@@ -346,7 +352,7 @@ namespace AnimeWheel.Presentation
 
         private void AddListImport<T>(VisualElement dialog, Func<string, bool, T> read,
             Func<T, string> summarize, Action<T> apply, bool jsonOnly = false,
-            Func<string, T> readText = null, TextField destination = null) where T : class
+            Func<string, T> readText = null, Action<Action> onReady = null) where T : class
         {
             const string json = "JSON";
             const string csv = "CSV";
@@ -396,7 +402,7 @@ namespace AnimeWheel.Presentation
             dialog.Add(Actions(Button("Отмена", CloseOverlay), confirm));
             input.RegisterValueChangedCallback(_ => Refresh());
             format.Changed += _ => Refresh();
-            destination?.RegisterValueChangedCallback(_ => Refresh());
+            onReady?.Invoke(Refresh);
             themes.Apply(dialog);
             Refresh();
 

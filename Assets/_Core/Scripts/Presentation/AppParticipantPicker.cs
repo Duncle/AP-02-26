@@ -31,7 +31,7 @@ namespace AnimeWheel.Presentation
             return GroupMembers(name).Select(title =>
             {
                 var item = Candidate(title);
-                item.Weight = group?.WeightOf(title.Id) ?? 1;
+                item.Weight = group?.WeightOf(title.Id) ?? title.Weight;
                 return item;
             }).ToList();
         }
@@ -63,7 +63,7 @@ namespace AnimeWheel.Presentation
                 return;
             }
             var tags = Row("wrap", "subset-tags");
-            foreach (WheelCandidate entry in entries)
+            foreach (WheelCandidate entry in entries.OrderByDescending(item => item.Weight))
             {
                 var tag = Button(entry.Name, () =>
                 {
@@ -249,7 +249,7 @@ namespace AnimeWheel.Presentation
                         "Уже выпадали" => Won(item),
                         "Выбранные" => selected.Contains(item.Id),
                         _ => true
-                    })));
+                    })).OrderByDescending(item => item.Weight));
                 if (visible.Count > 0 && availableList.panel != null)
                     availableList.schedule.Execute(() => availableList.ScrollToItem(0));
                 Refresh(false);
@@ -264,7 +264,7 @@ namespace AnimeWheel.Presentation
                 }
                 note.text = "";
                 chosen.Clear();
-                chosen.AddRange(entries.Where(item => selected.Contains(item.Id)));
+                chosen.AddRange(entries.Where(item => selected.Contains(item.Id)).OrderByDescending(item => item.Weight));
                 found.text = $"Участники ({visible.Count})";
                 picked.text = $"Выбрано {chosen.Count}";
                 confirmText.text = $"Применить · {chosen.Count}";

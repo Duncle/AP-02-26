@@ -506,7 +506,7 @@ namespace AnimeWheel.Presentation
         private void OpenChoices(ChoiceField field, string[] options) =>
             OpenChoices(field, options, field.value, field.Choose);
 
-        private void OpenChoices(Button field, string[] options, string current, Action<string> select, bool wheelStyles = false)
+        private void OpenChoices(Button field, string[] options, string current, Action<string> select, bool wheelStyles = false, Func<string, bool> selected = null)
         {
             CloseChoices();
             choiceAnchor = field;
@@ -540,7 +540,7 @@ namespace AnimeWheel.Presentation
             var items = new List<Button>();
             foreach (string option in options)
             {
-                bool active = option == current;
+                bool active = selected?.Invoke(option) ?? option == current;
                 var item = Button(option, () =>
                 {
                     CloseChoices();

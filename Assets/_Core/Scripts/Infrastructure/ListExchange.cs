@@ -235,7 +235,7 @@ namespace AnimeWheel.Infrastructure
             var output = new StringBuilder();
             WriteRow(output, CatalogColumns.Concat(new[] { "manualWin", "manualWinDate", "reddit", "special" }).ToArray());
             foreach (CatalogTitle title in data.Titles)
-                WriteRow(output, "title", title.Id, title.Name, "", title.Advisers, title.Status,
+                WriteRow(output, "title", title.Id, title.Name, WheelWeight.Format(title.Weight), title.Advisers, title.Status,
                     title.Started, title.Finished, title.Frozen ? "true" : "false", "",
                     title.ManualWin ? "true" : "false", title.ManualWinDate ?? "", title.Reddit ? "true" : "false", title.Special.ToString());
             foreach (CatalogGroup group in data.Groups)
@@ -265,7 +265,7 @@ namespace AnimeWheel.Infrastructure
                 var title = new CatalogTitle(entry.Name, entry.Adviser) { Special = entry.Special, Reddit = entry.Reddit };
                 catalog.Titles.Add(title);
                 catalog.AddToGroup(title, group.Trim());
-                catalog.FindGroup(group).SetWeight(title.Id, entry.Weight);
+                catalog.SetGroupWeight(catalog.FindGroup(group), title, entry.Weight);
             }
             return catalog;
         }
@@ -319,7 +319,7 @@ namespace AnimeWheel.Infrastructure
                             throw CsvError(row, "поле manualWin должно быть true или false.");
                         catalog.Titles.Add(new CatalogTitle(values[2], values[4], values[5])
                         {
-                            Id = id, Started = values[6], Finished = values[7], Frozen = frozen,
+                            Id = id, Weight = ParticipantWeight(values[3], row.Line), Started = values[6], Finished = values[7], Frozen = frozen,
                             Special = special, Reddit = reddit, ManualWin = marked, ManualWinDate = marked ? values[11] : ""
                         });
                         break;
@@ -380,7 +380,7 @@ namespace AnimeWheel.Infrastructure
             foreach (CatalogTitle title in data.Titles)
             {
                 if (title == null || string.IsNullOrWhiteSpace(title.Id) || !ids.Add(title.Id) ||
-                    string.IsNullOrWhiteSpace(title.Name) || title.Advisers == null || !Statuses.Contains(title.Status) ||
+                    string.IsNullOrWhiteSpace(title.Name) || !WheelWeight.Valid(title.Weight) || title.Advisers == null || !Statuses.Contains(title.Status) ||
                     !Enum.IsDefined(typeof(SpecialSector), title.Special) ||
                     !ValidDate(title.ManualWinDate ?? "", out _) ||
                     !ValidDate(title.Started, out DateTime start) || !ValidDate(title.Finished, out DateTime end) ||
